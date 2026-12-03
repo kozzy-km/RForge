@@ -18,6 +18,7 @@ use glam::{Mat3, Vec3};
 use mlua::Value;
 use rbx_dom_weak::types::{Ref, Variant};
 use rbx_dom_weak::{ustr, InstanceBuilder};
+use rustudio_core::i18n::t;
 
 use crate::app::{Editor, Level};
 use crate::camera::{Camera, CameraMode};
@@ -541,7 +542,7 @@ impl Editor {
         let server = match new_side(mode, Side::Server, two) {
             Ok(s) => s,
             Err(e) => {
-                self.error(format!("Could not start the Luau runtime: {e}"));
+                self.error(format!("{}: {e}", t("Could not start the Luau runtime")));
                 return;
             }
         };
@@ -549,7 +550,7 @@ impl Editor {
             match new_side(mode, Side::Client, true) {
                 Ok(c) => Some(c),
                 Err(e) => {
-                    self.error(format!("Could not start the client runtime: {e}"));
+                    self.error(format!("{}: {e}", t("Could not start the client runtime")));
                     return;
                 }
             }
@@ -557,10 +558,10 @@ impl Editor {
             None
         };
         crate::load_trace::mark("play: runtimes made");
-        let label = if two { "Play" } else { "Run" };
+        let label = if two { t("Play") } else { t("Run") };
         let mut server_doc = self
             .doc
-            .clone_for_play(format!("{} ({label}: Server)", self.doc.title));
+            .clone_for_play(format!("{} ({}: {})", self.doc.title, label, t("Server")));
         // Roblox's default PlayerModule, PlayerScriptsLoader and
         // RbxCharacterSounds join StarterPlayerScripts, as Studio does.
         // Every Roblox DataModel has these services, even when the file
@@ -615,7 +616,7 @@ impl Editor {
             match crate::default_scripts::insert_player_scripts(&mut server_doc) {
                 Ok(added) => added,
                 Err(error) => {
-                    self.error(format!("Could not load Studio PlayerModule for Play: {error}"));
+                    self.error(format!("{}: {error}", t("Could not load Studio PlayerModule for Play")));
                     Vec::new()
                 }
             }
@@ -625,7 +626,7 @@ impl Editor {
         let (client_doc, map) = if two {
             let (c, m) = replicate::initial_client(
                 &server_doc,
-                format!("{} ({label}: Client)", self.doc.title),
+                format!("{} ({}: {})", self.doc.title, label, t("Client")),
             );
             (Some(c), m)
         } else {
@@ -636,7 +637,7 @@ impl Editor {
         let saved_doc = std::mem::replace(&mut self.doc, server_doc);
         let mut physics = Physics::new(&mut self.doc);
         crate::load_trace::mark("play: physics built");
-        self.info(format!("Physics solver: {}", solver.name()));
+        self.info(format!("{}: {}", t("Physics solver"), solver.name()));
         // One collision-group table for the session: the server's scripts
         // set it, the client's queries and the physics read it.
         let mut server = server;
@@ -1442,18 +1443,16 @@ impl Editor {
         }
         let (_, source) = self.rig_choice();
         let rig_name = |r: RigType| if r == RigType::R15 { "R15" } else { "R6" };
-        let mut why = format!(
-            "Character: {} (from the {})",
-            rig_name(rig_type),
-            source.label()
-        );
+        let mut why = t("Character: {rig} (from the {source})")
+            .replace("{rig}", rig_name(rig_type))
+            .replace("{source}", &t(source.label()));
         if let (RigSource::Picker, Some(p)) = (source, self.place_rig()) {
             if p != rig_type {
-                why.push_str(&format!("; the place asks for {}", rig_name(p)));
+                why.push_str(&format!("; {} {}", t("the place asks for"), rig_name(p)));
             }
         }
         if starter.is_some() {
-            why = format!("Character: StarterPlayer.StarterCharacter ({})", rig_name(rig_type));
+            why = format!("{}: StarterPlayer.StarterCharacter ({})", t("Character"), rig_name(rig_type));
         }
         self.info(why);
         let humanoid = self.humanoid_builder();
@@ -1498,7 +1497,7 @@ impl Editor {
                         })
                     })
                     .unwrap_or((0, 0));
-                self.info(format!("Character body: {parts} parts, {meshes} of them MeshParts"));
+                self.info(t("Character body: {parts} parts, {meshes} of them MeshParts").replace("{parts}", &parts.to_string()).replace("{meshes}", &meshes.to_string()));
                 // Everything a player expects of the character comes from
                 // Studio's content: the body with its face, Animate, and the
                 // PlayerModule whose CameraModule follows it and whose
@@ -1564,18 +1563,18 @@ impl Editor {
                 if *id > 0 {
                     match crate::game_avatar::package(client.as_ref(), *id) {
                         Some(b) => packs.push((kind.clone(), *id, b)),
-                        None => self.warn(format!("Game animation override {kind} {id} could not be downloaded")),
+                        None => self.warn(t("Game animation override {kind} {id} could not be downloaded").replace("{kind}", &kind).replace("{id}", &id.to_string())),
                     }
                 }
             }
             let slots = crate::avatar::put_on_animation_packs(&mut self.doc, m, &packs);
             if !slots.is_empty() {
-                let whose = if rules.overrides.is_empty() { "Avatar" } else { "Avatar / game" };
-                self.info(format!("{whose} animations: {}", slots.join(", ")));
+                let whose = if rules.overrides.is_empty() { t("Avatar") } else { t("Avatar / game") };
+                self.info(format!("{} {}: {}", whose, t("animations"), slots.join(", ")));
             }
             let clips = crate::avatar::put_on_custom_clips(&mut self.doc, m, &rules.clips);
             if !clips.is_empty() {
-                self.info(format!("Game animation clips: {}", clips.join(", ")));
+                self.info(format!("{}: {}", t("Game animation clips"), clips.join(", ")));
             }
         }
         if let Some(inst) = self.doc.dom.get_by_ref_mut(player) {
@@ -2371,7 +2370,7 @@ impl Editor {
             .unwrap_or_default();
         for code in menu_lua {
             if let Some(e) = self.run_luau_as(Side::Client, &code, crate::runtime::security::CORE) {
-                self.warn(format!("Settings: {e}"));
+                self.warn(format!("{}: {e}", t("Settings")));
             }
         }
 
@@ -3522,24 +3521,24 @@ impl Editor {
     pub fn play_status(&self) -> Option<String> {
         let s = self.play.as_ref()?;
         let what = if s.mode == RunMode::Play {
-            "Playing"
+            t("Playing")
         } else {
-            "Running"
+            t("Running")
         };
         let ch = match &s.character {
-            Some(c) if c.dead => " · respawning".to_string(),
+            Some(c) if c.dead => format!(" · {}", t("respawning")),
             Some(c) => {
                 let h = if s.showing == Side::Server {
                     self.humanoid_f32(c.humanoid, "Health", 100.0)
                 } else {
                     100.0
                 };
-                format!(" · {} · health {h:.0}", c.state.enum_name())
+                format!(" · {} · {} {h:.0}", c.state.enum_name(), t("health"))
             }
             None => String::new(),
         };
         let side = if s.client.is_some() {
-            format!(" · viewing {}", s.showing.label())
+            format!(" · {} {}", t("viewing"), t(s.showing.label()))
         } else {
             String::new()
         };

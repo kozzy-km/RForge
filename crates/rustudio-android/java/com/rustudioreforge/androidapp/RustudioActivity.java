@@ -1,4 +1,4 @@
-package com.logosforgestudios.rustudio;
+package com.rustudioreforge.androidapp;
 
 import android.Manifest;
 import android.app.ActivityManager;
@@ -82,7 +82,7 @@ public class RustudioActivity extends NativeActivity {
     private static final int REQ_SAF_OPEN_DOC = 0x5254;
     private static final String PREFS_NAME = "rustudio_prefs";
     private static final String PREF_STORAGE_PROMPTED = "storage_perm_prompted_v1";
-    private static final String ACTION_INSTALL_COMMIT = "com.logosforgestudios.rustudio.ACTION_INSTALL_COMMIT";
+    private static final String ACTION_INSTALL_COMMIT = "com.rustudioreforge.androidapp.ACTION_INSTALL_COMMIT";
     private ImeProxyView imeView;
     private String pendingInstallApkPath = null;
     private BroadcastReceiver installReceiver = null;

@@ -14,6 +14,7 @@ use rbx_dom_weak::types::Ref;
 use crate::app::Editor;
 use rustudio_core::doc::{DocKind, Document};
 use crate::icons;
+use rustudio_core::i18n::t;
 
 const ROW_H: f32 = 20.0;
 const INDENT: f32 = 14.0;
@@ -339,14 +340,14 @@ impl Editor {
             use rustudio_engine::runtime::Side;
             let mut pick = showing;
             ui.horizontal(|ui| {
-                ui.label(RichText::new("View").small().color(pal.text_muted));
+                ui.label(RichText::new(t("View")).small().color(pal.text_muted));
                 let r = ui
-                    .selectable_value(&mut pick, Side::Server, "Server")
-                    .on_hover_text("The server's DataModel: Scripts, ServerStorage, physics");
+                    .selectable_value(&mut pick, Side::Server, t("Server"))
+                    .on_hover_text(t("The server's DataModel: Scripts, ServerStorage, physics"));
                 self.ui_rects.insert("view.server", r.rect);
                 let r = ui
-                    .selectable_value(&mut pick, Side::Client, "Client")
-                    .on_hover_text("The client's DataModel: what replicated, plus LocalScript changes");
+                    .selectable_value(&mut pick, Side::Client, t("Client"))
+                    .on_hover_text(t("The client's DataModel: what replicated, plus LocalScript changes"));
                 self.ui_rects.insert("view.client", r.rect);
             });
             if pick != showing {
@@ -361,7 +362,7 @@ impl Editor {
                 let active = self.explorer.multi_select;
                 let text_col = if active { pal.text_on_accent } else { pal.text };
                 let label_galley = ui.painter().layout_no_wrap(
-                    "Multi".to_string(),
+                    t("Multi").into_owned(),
                     egui::FontId::proportional(if compact_hdr { 11.0 } else { 12.0 }),
                     text_col,
                 );
@@ -373,7 +374,7 @@ impl Editor {
                 let (btn_rect, btn_resp) = ui.allocate_exact_size(Vec2::new(btn_w, btn_h), Sense::click());
                 let btn_resp = btn_resp
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("Toggle multi-select mode (tap rows to add/remove from selection)");
+                    .on_hover_text(t("Toggle multi-select mode (tap rows to add/remove from selection)"));
                 let btn_fill = if active {
                     pal.accent
                 } else if btn_resp.hovered() {
@@ -406,7 +407,7 @@ impl Editor {
                 let search_w = (ui.available_width() - 2.0).max(40.0);
                 let r = ui.add(
                     egui::TextEdit::singleline(&mut self.explorer.filter)
-                        .hint_text("Search")
+                        .hint_text(t("Search"))
                         .desired_width(search_w),
                 );
                 self.ui_rects.insert("explorer.search", r.rect);
@@ -417,7 +418,7 @@ impl Editor {
                         Vec2::splat(14.0),
                     );
                     let x = ui.interact(x_rect, egui::Id::new("explorer_search_clear"), Sense::click());
-                    let x = x.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Clear search");
+                    let x = x.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("Clear search"));
                     let col = if x.hovered() { pal.text } else { pal.text_muted };
                     rustudio_engine::ti::paint(ui.painter(), x_rect, "x", col);
                     self.ui_rects.insert("explorer.search_clear", x_rect);
@@ -438,14 +439,14 @@ impl Editor {
                     ui.horizontal(|ui| {
                         let count = self.game.doc.selection.len();
                         ui.label(
-                            RichText::new(format!("{count} selected"))
+                            RichText::new(t("{count} selected").replace("{count}", &count.to_string()))
                                 .small()
                                 .strong()
                                 .color(pal.text),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let done = ui.add(
-                                egui::Button::new(RichText::new("Done").small().strong().color(pal.text_on_accent))
+                                egui::Button::new(RichText::new(t("Done")).small().strong().color(pal.text_on_accent))
                                     .fill(pal.accent)
                                     .corner_radius(4.0),
                             );
@@ -456,7 +457,7 @@ impl Editor {
                             let clear = ui.add_enabled(
                                 count > 0,
                                 egui::Button::new(
-                                    RichText::new("Clear")
+                                    RichText::new(t("Clear"))
                                         .small()
                                         .color(if count > 0 { pal.text } else { pal.text_dim }),
                                 )
@@ -909,7 +910,7 @@ impl Editor {
             if !selected {
                 actions.push(RowAction::Click(r, self.explorer.multi_select, false));
             }
-            let item = |ui: &mut egui::Ui, label: &str, enabled: bool| ui.add_enabled(enabled, egui::Button::new(label).frame(false)).clicked();
+            let item = |ui: &mut egui::Ui, label: &str, enabled: bool| ui.add_enabled(enabled, egui::Button::new(t(label)).frame(false)).clicked();
             if item(ui, "Cut", true) {
                 actions.push(RowAction::Action("cut"));
                 ui.close();
@@ -922,27 +923,27 @@ impl Editor {
                 actions.push(RowAction::Action("paste_into"));
                 ui.close();
             }
-            ui.menu_button("Copy As", |ui| {
+            ui.menu_button(t("Copy As"), |ui| {
                 if item(ui, "Copy Name", true) {
                     ui.ctx().copy_text(name.clone());
-                    actions.push(RowAction::Notify(format!("Copied Name: {name}")));
+                    actions.push(RowAction::Notify(format!("{}: {name}", t("Copied Name"))));
                     ui.close();
                 }
                 if item(ui, "Copy Full Name", true) {
                     let full = format_full_name(&self.game.doc, r);
                     ui.ctx().copy_text(full.clone());
-                    actions.push(RowAction::Notify(format!("Copied Full Name: {full}")));
+                    actions.push(RowAction::Notify(format!("{}: {full}", t("Copied Full Name"))));
                     ui.close();
                 }
                 if item(ui, "Copy Luau Path", true) {
                     let luau = format_luau_path(&self.game.doc, r);
                     ui.ctx().copy_text(luau.clone());
-                    actions.push(RowAction::Notify(format!("Copied Luau Path: {luau}")));
+                    actions.push(RowAction::Notify(format!("{}: {luau}", t("Copied Luau Path"))));
                     ui.close();
                 }
                 if item(ui, "Copy ClassName", true) {
                     ui.ctx().copy_text(class.clone());
-                    actions.push(RowAction::Notify(format!("Copied ClassName: {class}")));
+                    actions.push(RowAction::Notify(format!("{}: {class}", t("Copied ClassName"))));
                     ui.close();
                 }
             });
@@ -975,7 +976,7 @@ impl Editor {
             let can_union = self.can_csg_combine();
             let can_negate = self.can_csg_negate();
             let can_separate = self.can_csg_separate();
-            ui.menu_button("Solid Modeling", |ui| {
+            ui.menu_button(t("Solid Modeling"), |ui| {
                 if item(ui, "Union", can_union) {
                     actions.push(RowAction::CsgUnion);
                     ui.close();
@@ -993,7 +994,7 @@ impl Editor {
                     ui.close();
                 }
             });
-            ui.menu_button("Insert", |ui| {
+            ui.menu_button(t("Insert"), |ui| {
                 if item(ui, "Insert Part", true) {
                     actions.push(RowAction::Insert("Part", r));
                     ui.close();
@@ -1011,7 +1012,7 @@ impl Editor {
                     ui.close();
                 }
             });
-            ui.menu_button("Hierarchy", |ui| {
+            ui.menu_button(t("Hierarchy"), |ui| {
                 if item(ui, "Select Children", true) {
                     actions.push(RowAction::SelectChildren(r));
                     ui.close();
@@ -1039,7 +1040,7 @@ impl Editor {
                 selected,
                 self.explorer.multi_select,
             );
-            ui.menu_button("Save / Export", |ui| {
+            ui.menu_button(t("Save / Export"), |ui| {
                 if item(ui, "Save to Roblox…", true) {
                     actions.push(RowAction::SaveSelectionToRoblox);
                     ui.close();

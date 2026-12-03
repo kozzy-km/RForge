@@ -8,7 +8,7 @@ icon: ../../assets/icons/rustudio-512.png
 
 android:
   manifest:
-    package: com.logosforgestudios.rustudio
+    package: com.rustudioreforge.androidapp
     version_name: "1.1.0"
     version_code: 16842771
     sdk:
@@ -72,11 +72,13 @@ android:
       - name: android.hardware.sensor.gyroscope
         required: false
     application:
-      label: rustudio
+      # Distinct launcher label so Reforge installs side-by-side with the
+      # original rustudio (different package ID: com.rustudioreforge.androidapp).
+      label: Rustudio Reforge
       has_code: true
       theme: "@android:style/Theme.Black.NoTitleBar.Fullscreen"
       activities:
-        - name: com.logosforgestudios.rustudio.RustudioActivity
+        - name: com.rustudioreforge.androidapp.RustudioActivity
           # The editor is a landscape tool; a place's
           # StarterGui.ScreenOrientation re-requests the orientation while
           # it plays (Activity.setRequestedOrientation, src/android/jni.rs).
@@ -160,26 +162,27 @@ android:
                   path_pattern: ".*\\.rbxmx"
                 - scheme: file
                   path_pattern: ".*\\..*\\.rbxmx"
-        # Discord Social SDK OAuth2 PKCE callback activity.
+        # Discord Social SDK OAuth2 PKCE callback activity is NOT declared here.
+        # Its class (com.discord.socialsdk.AuthenticationActivity) only exists in
+        # the DEX when the optional Discord Social SDK is compiled in, and its
+        # `discord-<app id>` scheme would otherwise collide with the original
+        # Rustudio when both are installed side by side (Android could route the
+        # original's OAuth callback to Reforge, whose manifest would name a class
+        # that isn't there). The universal-apk CI job therefore injects the
+        # activity, its translucent theme and its scheme ONLY when the SDK is
+        # present, so a default Reforge build declares neither and coexists
+        # cleanly with the original.
+        #
         # Note: xbuild (e67b501) uses #[serde(deny_unknown_fields)] on
         # AndroidManifest, Application, and Activity, so `queries`, `providers`,
         # and per-activity `theme` are not accepted in manifest.yaml;
         # .github/workflows/android-apk.yml patches `<queries>`
         # (CustomTabsService, IDiscordRpcService, com.discord),
-        # `android:theme="@android:style/Theme.Translucent.NoTitleBar"`, and
-        # `<provider android:name="com.logosforgestudios.rustudio.RustudioDocumentsProvider">`
-        # (authority `com.logosforgestudios.rustudio.documents`, SAF storage roots),
-        # and `<service android:name="com.logosforgestudios.rustudio.DiscordPresenceService"
+        # `<provider android:name="com.rustudioreforge.androidapp.RustudioDocumentsProvider">`
+        # (authority `com.rustudioreforge.androidapp.documents`, SAF storage roots),
+        # and `<service android:name="com.rustudioreforge.androidapp.DiscordPresenceService"
         # android:exported="false" android:foregroundServiceType="dataSync" />`
         # into the compiled AndroidManifest.xml during the universal-apk job.
-        - name: com.discord.socialsdk.AuthenticationActivity
-          exported: true
-          launch_mode: singleTask
-          intent_filters:
-            - actions: [android.intent.action.VIEW]
-              categories: [android.intent.category.DEFAULT, android.intent.category.BROWSABLE]
-              data:
-                - scheme: "discord-1576945794349662238"
   # api-dump.json ships in the APK's assets/ and is copied to the app's
   # files dir at first start (src/android/assets.rs), where
   # paths::resource finds it.

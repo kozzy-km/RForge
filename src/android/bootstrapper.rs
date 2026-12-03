@@ -11,6 +11,7 @@ use std::hash::BuildHasher;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use egui::{Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, Vec2};
+use rustudio_core::i18n::t;
 use rustudio_core::studio_content::{self, DownloadUiStatus};
 
 use crate::update::{UpdateStageKind, Updater};
@@ -161,7 +162,7 @@ impl Bootstrapper {
                                 .color(pal.text),
                         );
                         ui.label(
-                            RichText::new(format!("v{}  |  Android Edition", env!("CARGO_PKG_VERSION")))
+                            RichText::new(format!("v{}  |  {}", env!("CARGO_PKG_VERSION"), t("Android Edition")))
                                 .font(FontId::monospace(11.0))
                                 .color(pal.text_muted),
                         );
@@ -171,36 +172,37 @@ impl Bootstrapper {
                             Phase::CheckingUpdates => {
                                 draw_progress_bar(ui, None, self.started_at.elapsed().as_secs_f32());
                                 ui.add_space(10.0);
-                                ui.label(RichText::new("Checking for updates…").size(13.0).color(pal.text));
+                                ui.label(RichText::new(t("Checking for updates…")).size(13.0).color(pal.text));
                                 ui.label(
-                                    RichText::new("Verifying latest release & offline cache")
+                                    RichText::new(t("Verifying latest release & offline cache"))
                                         .size(11.5)
                                         .color(pal.text_muted),
                                 );
                             }
                             Phase::UpdatePrompt => {
-                                let ver = snap.version.as_deref().unwrap_or("new version");
+                                let fallback = t("new version");
+                                let ver = snap.version.as_deref().unwrap_or(fallback.as_ref());
                                 ui.label(
-                                    RichText::new(format!("Update available: {ver}"))
+                                    RichText::new(format!("{}: {ver}", t("Update available")))
                                         .size(14.5)
                                         .strong()
                                         .color(pal.text),
                                 );
                                 ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new("Install the latest Rustudio release now before opening.")
+                                    RichText::new(t("Install the latest Rustudio release now before opening."))
                                         .size(12.0)
                                         .color(pal.text_muted),
                                 );
                                 ui.add_space(16.0);
                                 ui.horizontal(|ui| {
                                     let btn_w = ((ui.available_width() - 10.0) * 0.5).max(110.0);
-                                    if primary_button(ui, "Update Now", btn_w).clicked() {
+                                    if primary_button(ui, &t("Update Now"), btn_w).clicked() {
                                         updater.start_install();
                                         self.enter(Phase::DownloadingUpdate);
                                     }
                                     ui.add_space(10.0);
-                                    if secondary_button(ui, "Skip for Now", btn_w).clicked() {
+                                    if secondary_button(ui, &t("Skip for Now"), btn_w).clicked() {
                                         updater.skip_update();
                                         self.advance_to_assets();
                                     }
@@ -213,7 +215,7 @@ impl Bootstrapper {
                                 ui.add_space(10.0);
                                 let ver = snap.version.as_deref().unwrap_or("update");
                                 ui.label(
-                                    RichText::new(format!("Downloading Rustudio {ver}…"))
+                                    RichText::new(format!("{} {ver}…", t("Downloading Rustudio")))
                                         .size(13.0)
                                         .color(pal.text),
                                 );
@@ -224,32 +226,33 @@ impl Bootstrapper {
                                 draw_progress_bar(ui, Some(1.0), 0.0);
                                 ui.add_space(10.0);
                                 ui.label(
-                                    RichText::new("Update ready to install")
+                                    RichText::new(t("Update ready to install"))
                                         .size(13.5)
                                         .strong()
                                         .color(pal.text),
                                 );
                                 ui.label(
-                                    RichText::new("Confirm the Android installer prompt to finish updating.")
+                                    RichText::new(t("Confirm the Android installer prompt to finish updating."))
                                         .size(11.5)
                                         .color(pal.text_muted),
                                 );
                                 ui.add_space(12.0);
                                 ui.horizontal(|ui| {
                                     let btn_w = ((ui.available_width() - 10.0) * 0.5).max(110.0);
-                                    if primary_button(ui, "Open Installer", btn_w).clicked() {
+                                    if primary_button(ui, &t("Open Installer"), btn_w).clicked() {
                                         updater.retry_install_prompt();
                                     }
                                     ui.add_space(10.0);
-                                    if secondary_button(ui, "Continue", btn_w).clicked() {
+                                    if secondary_button(ui, &t("Continue"), btn_w).clicked() {
                                         self.advance_to_assets();
                                     }
                                 });
                             }
                             Phase::UpdateFailed => {
-                                let err = snap.error.as_deref().unwrap_or("Update download failed.");
+                                let err_fallback = t("Update download failed.");
+                                let err = snap.error.as_deref().unwrap_or(err_fallback.as_ref());
                                 ui.label(
-                                    RichText::new("Could not install update")
+                                    RichText::new(t("Could not install update"))
                                         .size(13.5)
                                         .strong()
                                         .color(pal.danger),
@@ -259,12 +262,12 @@ impl Bootstrapper {
                                 ui.add_space(14.0);
                                 ui.horizontal(|ui| {
                                     let btn_w = ((ui.available_width() - 10.0) * 0.5).max(110.0);
-                                    if primary_button(ui, "Retry", btn_w).clicked() {
+                                    if primary_button(ui, &t("Retry"), btn_w).clicked() {
                                         updater.start_install();
                                         self.enter(Phase::DownloadingUpdate);
                                     }
                                     ui.add_space(10.0);
-                                    if secondary_button(ui, "Continue", btn_w).clicked() {
+                                    if secondary_button(ui, &t("Continue"), btn_w).clicked() {
                                         self.advance_to_assets();
                                     }
                                 });
@@ -273,12 +276,12 @@ impl Bootstrapper {
                                 draw_progress_bar(ui, None, self.started_at.elapsed().as_secs_f32());
                                 ui.add_space(10.0);
                                 ui.label(
-                                    RichText::new("Checking Roblox Studio assets…")
+                                    RichText::new(t("Checking Roblox Studio assets…"))
                                         .size(13.0)
                                         .color(pal.text),
                                 );
                                 ui.label(
-                                    RichText::new("Preparing offline-ready Studio packages")
+                                    RichText::new(t("Preparing offline-ready Studio packages"))
                                         .size(11.5)
                                         .color(pal.text_muted),
                                 );
@@ -297,8 +300,9 @@ impl Bootstrapper {
                                 };
                                 draw_progress_bar(ui, frac, self.started_at.elapsed().as_secs_f32());
                                 ui.add_space(10.0);
+                                let stage_fallback = t("Downloading Roblox Studio assets…");
                                 let raw_stage = if asset_prog.stage.is_empty() {
-                                    "Downloading Roblox Studio assets…"
+                                    stage_fallback.as_ref()
                                 } else {
                                     asset_prog.stage.as_str()
                                 };
@@ -313,30 +317,35 @@ impl Bootstrapper {
                                 let detail = if asset_prog.packages_total > 0 && asset_prog.bytes_done > 0 {
                                     if asset_prog.bytes_total >= asset_prog.bytes_done && asset_prog.bytes_total > 0 {
                                         format!(
-                                            "Package {}/{}  ·  {:.1} / {:.1} MB downloaded",
+                                            "{} {}/{}  ·  {:.1} / {:.1} {}",
+                                            t("Package"),
                                             asset_prog.packages_done.min(asset_prog.packages_total),
                                             asset_prog.packages_total,
                                             asset_prog.bytes_done as f64 / 1_048_576.0,
                                             asset_prog.bytes_total as f64 / 1_048_576.0,
+                                            t("MB downloaded"),
                                         )
                                     } else {
                                         format!(
-                                            "Package {}/{}  ·  {:.1} MB downloaded (saved for offline use)",
+                                            "{} {}/{}  ·  {:.1} {} ({})",
+                                            t("Package"),
                                             asset_prog.packages_done.min(asset_prog.packages_total),
                                             asset_prog.packages_total,
-                                            asset_prog.bytes_done as f64 / 1_048_576.0
+                                            asset_prog.bytes_done as f64 / 1_048_576.0,
+                                            t("MB downloaded"),
+                                            t("saved for offline use"),
                                         )
                                     }
                                 } else if asset_prog.bytes_done > 0 {
                                     format_bytes_progress(asset_prog.bytes_done, asset_prog.bytes_total)
                                 } else {
-                                    "First-time setup — works offline once downloaded".to_string()
+                                    t("First-time setup — works offline once downloaded").into_owned()
                                 };
                                 ui.label(RichText::new(detail).size(11.5).color(pal.text_muted));
                             }
                             Phase::AssetsOffline(err) => {
                                 ui.label(
-                                    RichText::new("First-Time Asset Setup Needed")
+                                    RichText::new(t("First-Time Asset Setup Needed"))
                                         .size(14.0)
                                         .strong()
                                         .color(pal.output_warn),
@@ -346,13 +355,13 @@ impl Bootstrapper {
                                 ui.add_space(14.0);
                                 ui.horizontal(|ui| {
                                     let btn_w = ((ui.available_width() - 10.0) * 0.5).max(110.0);
-                                    if primary_button(ui, "Retry Download", btn_w).clicked() {
+                                    if primary_button(ui, &t("Retry Download"), btn_w).clicked() {
                                         self.assets_started = true;
                                         studio_content::retry_background_install();
                                         self.enter(Phase::DownloadingAssets);
                                     }
                                     ui.add_space(10.0);
-                                    if secondary_button(ui, "Continue Offline", btn_w).clicked() {
+                                    if secondary_button(ui, &t("Continue Offline"), btn_w).clicked() {
                                         self.continued_offline = true;
                                         self.enter(Phase::Finalizing(Instant::now()));
                                     }
@@ -361,9 +370,9 @@ impl Bootstrapper {
                             Phase::Finalizing(_) => {
                                 draw_progress_bar(ui, Some(1.0), 0.0);
                                 ui.add_space(10.0);
-                                ui.label(RichText::new("Opening Rustudio…").size(13.0).color(pal.text));
+                                ui.label(RichText::new(t("Opening Rustudio…")).size(13.0).color(pal.text));
                                 ui.label(
-                                    RichText::new("All checks complete — ready for offline & online use")
+                                    RichText::new(t("All checks complete — ready for offline & online use"))
                                         .size(11.5)
                                         .color(pal.text_muted),
                                 );
@@ -512,9 +521,9 @@ fn format_bytes_progress(done: u64, total: u64) -> String {
         let pct = ((done as f64 / total as f64) * 100.0).clamp(0.0, 100.0);
         format!("{:.1} / {:.1} MB ({:.0}%)", mb(done), mb(total), pct)
     } else if done > 0 {
-        format!("{:.1} MB downloaded", mb(done))
+        format!("{:.1} {}", mb(done), t("MB downloaded"))
     } else {
-        "Connecting…".to_string()
+        t("Connecting…").into_owned()
     }
 }
 

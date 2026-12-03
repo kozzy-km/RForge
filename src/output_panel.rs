@@ -19,6 +19,7 @@
 use egui::{Color32, FontId, RichText, Sense, Vec2};
 
 use crate::app::{Editor, Level, LogLine};
+use rustudio_core::i18n::t;
 use rustudio_engine::runtime::{error_origin, STACK_MARK};
 
 #[allow(dead_code)]
@@ -588,26 +589,26 @@ impl Editor {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         let more = ui
                             .add(egui::Button::new(String::default()).min_size(Vec2::new(24.0, 20.0)))
-                            .on_hover_text("Output Settings");
+                            .on_hover_text(t("Output Settings"));
                         rustudio_engine::ti::paint(ui.painter(), more.rect.shrink(2.0), "settings", pal.text);
                         egui::Popup::menu(&more)
                             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                             .show(|ui| {
-                                if ui.checkbox(&mut st.show_timestamp, "Show Timestamp").changed() {
+                                if ui.checkbox(&mut st.show_timestamp, t("Show Timestamp")).changed() {
                                     st.log_generation = st.log_generation.wrapping_add(1);
                                 }
-                                if ui.checkbox(&mut st.show_context, "Show Context").changed() {
+                                if ui.checkbox(&mut st.show_context, t("Show Context")).changed() {
                                     st.log_generation = st.log_generation.wrapping_add(1);
                                 }
-                                if ui.checkbox(&mut st.show_source, "Show Source").changed() {
+                                if ui.checkbox(&mut st.show_source, t("Show Source")).changed() {
                                     st.log_generation = st.log_generation.wrapping_add(1);
                                 }
-                                if ui.checkbox(&mut st.collapse_duplicates, "Collapse Duplicates").changed() {
+                                if ui.checkbox(&mut st.collapse_duplicates, t("Collapse Duplicates")).changed() {
                                     st.log_generation = st.log_generation.wrapping_add(1);
                                 }
                                 // Studio Settings > Output > Clear Output On Start (the same setting).
                                 let mut clear = crate::studio_settings::flag("Studio", "Clear Output On Start", true);
-                                if ui.checkbox(&mut clear, "Clear On Play").changed() {
+                                if ui.checkbox(&mut clear, t("Clear On Play")).changed() {
                                     crate::studio_settings::set(
                                         "Studio",
                                         "Clear Output On Start",
@@ -615,14 +616,14 @@ impl Editor {
                                     );
                                 }
                                 if let Some(path) = rustudio_core::diagnostics::path() {
-                                    if ui.button("Copy Diagnostic Log Path").clicked() {
+                                    if ui.button(t("Copy Diagnostic Log Path")).clicked() {
                                         ui.ctx().copy_text(path.display().to_string());
                                     }
                                 }
                             });
                         let clear = ui
                             .add(egui::Button::new(String::default()).min_size(Vec2::new(24.0, 20.0)))
-                            .on_hover_text("Clear Output");
+                            .on_hover_text(t("Clear Output"));
                         rustudio_engine::ti::paint(ui.painter(), clear.rect.shrink(2.0), "trash", pal.text);
                         if clear.clicked() {
                             cleared = true;
@@ -630,7 +631,7 @@ impl Editor {
                         let filter_w = (ui.available_width() - 4.0).clamp(60.0, 220.0);
                         ui.add(
                             egui::TextEdit::singleline(&mut st.filter)
-                                .hint_text("Filter...")
+                                .hint_text(t("Filter..."))
                                 .desired_width(filter_w),
                         );
                     });

@@ -10,6 +10,7 @@ use std::sync::{Mutex, OnceLock};
 use egui::RichText;
 use rustudio_account::{CookieSource, SavedAccount};
 use crate::studio_ui::theme;
+use rustudio_core::i18n::t;
 
 struct AvatarHeadshotCache {
     requested: HashSet<u64>,
@@ -209,20 +210,20 @@ impl Editor {
                         (_, _, true) => {
                             let who = match &a.state {
                                 SessionState::Checking(Some(w)) => w.clone(),
-                                _ => "Signing in".into(),
+                                _ => t("Signing in").into_owned(),
                             };
                             ui.label(RichText::new(who).size(15.0).strong().color(pal.text));
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
                                 ui.add(egui::Spinner::new().size(11.0).color(pal.text_muted));
                                 ui.add_space(6.0);
-                                ui.label(RichText::new("Checking with Roblox…").size(12.0).color(pal.text_muted));
+                                ui.label(RichText::new(t("Checking with Roblox…")).size(12.0).color(pal.text_muted));
                             });
                         }
                         _ => {
-                            ui.label(RichText::new("Not signed in").size(15.0).strong().color(pal.text));
+                            ui.label(RichText::new(t("Not signed in")).size(15.0).strong().color(pal.text));
                             ui.add_space(2.0);
-                            ui.label(RichText::new("Sign in to open your places").size(12.0).color(pal.text_muted));
+                            ui.label(RichText::new(t("Sign in to open your places")).size(12.0).color(pal.text_muted));
                         }
                     }
                 });
@@ -239,12 +240,12 @@ impl Editor {
         if a.adding || (!signed && !checking && accounts.is_empty()) {
             // Add account: one field, one button.
             pad(ui, 14.0, 12.0, |ui| {
-                ui.label(RichText::new("Add account").size(13.0).strong().color(pal.text));
+                ui.label(RichText::new(t("Add account")).size(13.0).strong().color(pal.text));
                 ui.add_space(8.0);
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut a.cookie_input)
                         .password(true)
-                        .hint_text("Paste .ROBLOSECURITY cookie")
+                        .hint_text(t("Paste .ROBLOSECURITY cookie"))
                         .margin(egui::vec2(8.0, 6.0))
                         .desired_width(f32::INFINITY),
                 );
@@ -257,7 +258,7 @@ impl Editor {
                 }
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("From a browser signed in to roblox.com")
+                    RichText::new(t("From a browser signed in to roblox.com"))
                         .size(11.5)
                         .color(pal.text_muted),
                 );
@@ -279,25 +280,25 @@ impl Editor {
                             ui.vertical_centered(|ui| {
                                 match &code {
                                     Some(c) => {
-                                        ui.label(RichText::new("Enter this code on Roblox").size(12.0).color(pal.text_muted));
+                                        ui.label(RichText::new(t("Enter this code on Roblox")).size(12.0).color(pal.text_muted));
                                         ui.add_space(4.0);
                                         ui.label(RichText::new(c).size(26.0).monospace().strong().color(pal.text));
                                         if q.copied {
                                             ui.add_space(4.0);
                                             ui.label(
-                                                RichText::new("Code copied to clipboard — just paste it on Roblox!")
+                                                RichText::new(t("Code copied to clipboard — just paste it on Roblox!"))
                                                     .size(11.5)
                                                     .color(pal.success),
                                             );
                                         }
                                         ui.add_space(6.0);
                                         ui.horizontal(|ui| {
-                                            if ui.small_button("Copy code").clicked() {
+                                            if ui.small_button(t("Copy code")).clicked() {
                                                 copy_login_code(ui.ctx(), c);
                                                 q.copied = true;
                                             }
                                             ui.add_space(8.0);
-                                            if ui.link(RichText::new("Open the page again").size(11.5)).clicked() {
+                                            if ui.link(RichText::new(t("Open the page again")).size(11.5)).clicked() {
                                                 copy_login_code(ui.ctx(), c);
                                                 q.copied = true;
                                                 q.opened = false;
@@ -324,7 +325,7 @@ impl Editor {
                 } else {
                     let browser = ui.add_enabled(
                         !a.busy(),
-                        egui::Button::new(RichText::new("Sign in with your browser").color(pal.text))
+                        egui::Button::new(RichText::new(t("Sign in with your browser")).color(pal.text))
                             .fill(pal.card)
                             .stroke(egui::Stroke::new(1.0, pal.border))
                             .corner_radius(8.0)
@@ -332,7 +333,7 @@ impl Editor {
                     );
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Shows a code to confirm on roblox.com, in the browser you're signed in to")
+                        RichText::new(t("Shows a code to confirm on roblox.com, in the browser you're signed in to"))
                             .size(11.5)
                             .color(pal.text_muted),
                     );
@@ -346,7 +347,7 @@ impl Editor {
                 ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let ready = !a.busy() && !a.cookie_input.trim().is_empty();
-                    let label = if a.busy() { "Signing in…" } else { "Sign in" };
+                    let label = if a.busy() { t("Signing in…") } else { t("Sign in") };
                     go |= ui
                         .add_enabled(
                             ready,
@@ -358,7 +359,7 @@ impl Editor {
                         .clicked();
                     if (signed || !accounts.is_empty() || a.quick.is_some())
                         && ui
-                            .add(egui::Button::new(RichText::new("Cancel").color(pal.text_muted)).fill(egui::Color32::TRANSPARENT).corner_radius(8.0).min_size(egui::vec2(64.0, 28.0)))
+                            .add(egui::Button::new(RichText::new(t("Cancel")).color(pal.text_muted)).fill(egui::Color32::TRANSPARENT).corner_radius(8.0).min_size(egui::vec2(64.0, 28.0)))
                             .clicked()
                     {
                         if let Some(q) = &a.quick {
@@ -395,7 +396,7 @@ impl Editor {
                     let mut on_x = false;
                     if a.confirm_remove == Some(x.id) {
                         let rr = egui::Rect::from_min_max(egui::pos2(r.max.x - 92.0, r.center().y - 12.0), egui::pos2(r.max.x - 14.0, r.center().y + 12.0));
-                        let b = ui.put(rr, egui::Button::new(RichText::new("Remove").size(12.0).color(pal.text_on_accent)).fill(pal.danger).corner_radius(6.0));
+                        let b = ui.put(rr, egui::Button::new(RichText::new(t("Remove")).size(12.0).color(pal.text_on_accent)).fill(pal.danger).corner_radius(6.0));
                         if b.clicked() {
                             todo = Some(Do::Remove(x.id));
                         }
@@ -410,7 +411,7 @@ impl Editor {
                             a.confirm_remove = Some(x.id);
                         }
                         on_x = xh.hovered();
-                        xh.on_hover_text("Remove from this computer");
+                        xh.on_hover_text(t("Remove from this computer"));
                     }
                     if resp.clicked() && !on_x && !busy {
                         todo = Some(Do::Switch(x.id));
@@ -448,13 +449,13 @@ impl Editor {
             divider(ui);
             pad(ui, 14.0, 8.0, |ui| {
                 let avatar = match a.avatar() {
-                    Some(l) => if l.r15 { "R15 avatar" } else { "R6 avatar" },
-                    None => "default body",
+                    Some(l) => if l.r15 { t("R15 avatar") } else { t("R6 avatar") },
+                    None => t("default body"),
                 };
                 let id = active.map(|i| format!("ID {i}")).unwrap_or_default();
                 let place = match a.source {
-                    Some(CookieSource::Keyring) | Some(CookieSource::File { imported: true }) => "login keyring",
-                    _ => "cookie file",
+                    Some(CookieSource::Keyring) | Some(CookieSource::File { imported: true }) => t("login keyring"),
+                    _ => t("cookie file"),
                 };
                 ui.label(RichText::new(format!("{id}  ·  {avatar}  ·  {place}")).size(11.0).color(pal.text_muted));
             });
@@ -528,6 +529,8 @@ fn icon_plate(ui: &mut egui::Ui, icon: &str, size: f32) {
 /// A full-width menu row: icon and label, hover highlight.
 fn pop_row(ui: &mut egui::Ui, icon: &str, label: &str, enabled: bool) -> egui::Response {
     let pal = theme::current();
+    let label_cow = t(label);
+    let label = label_cow.as_ref();
     let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
     let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), sense);
     if enabled && resp.hovered() {

@@ -24,6 +24,8 @@ fn divider(ui: &mut egui::Ui) {
 /// Studio's ribbon button: a 24-px icon over an 11-px label.
 pub fn ribbon_button(ui: &mut egui::Ui, icon: &str, label: &str, active: bool, enabled: bool) -> egui::Response {
     let pal = theme::current();
+    let label_cow = rustudio_core::i18n::t(label);
+    let label = label_cow.as_ref();
     let font = egui::FontId::proportional(11.5);
     let tw = ui.fonts_mut(|f| f.layout_no_wrap(label.into(), font.clone(), pal.text).size().x);
     let w = (tw + 10.0).max(48.0);
@@ -113,10 +115,10 @@ impl Editor {
             let mut picked = None;
             let resp = egui::ComboBox::from_id_salt("run_type")
                 .width(80.0)
-                .selected_text(self.ui.run_type.label())
+                .selected_text(rustudio_core::i18n::t(self.ui.run_type.label()))
                 .show_ui(ui, |ui| {
                     for t in RunType::ALL {
-                        let b = egui::Button::selectable(self.ui.run_type == t, t.label());
+                        let b = egui::Button::selectable(self.ui.run_type == t, rustudio_core::i18n::t(t.label()));
                         let r = ui.add_enabled(t.available(), b);
                         self.ui_rects.insert(run_type_key(t), r.rect);
                         if r.clicked() {
@@ -134,16 +136,16 @@ impl Editor {
                 RunType::Run => " (F8)",
                 _ => "",
             };
-            let tip = format!("{}{key}", self.ui.run_type.label());
+            let tip = format!("{}{key}", rustudio_core::i18n::t(self.ui.run_type.label()));
             let resp = top_icon(ui, "player-play-filled", pal.accent, mode.is_none()).on_hover_text(tip);
             self.ui_rects.insert("test.play", resp.rect);
             if mode.is_none() && resp.clicked() {
                 self.start_run(self.ui.run_type);
             }
-            let resp = top_icon(ui, "player-pause-filled", pal.text, false).on_hover_text("Pause: not in rustudio yet");
+            let resp = top_icon(ui, "player-pause-filled", pal.text, false).on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Pause"), rustudio_core::i18n::t("not in rustudio yet")));
             self.ui_rects.insert("test.pause", resp.rect);
             let resp = top_icon(ui, "player-stop-filled", pal.danger, mode.is_some())
-                .on_hover_text("Stop (Shift+F5)");
+                .on_hover_text(rustudio_core::i18n::t("Stop (Shift+F5)"));
             self.ui_rects.insert("test.stop", resp.rect);
             if mode.is_some() && resp.clicked() {
                 self.stop_play();
@@ -153,9 +155,9 @@ impl Editor {
             let dev_color = if dev_emul && dev_enabled { pal.accent } else { pal.text };
             let dev_resp = top_icon(ui, "device-mobile", dev_color, dev_enabled).on_hover_text(
                 if dev_emul {
-                    "Device Emulator: On (click to disable)"
+                    rustudio_core::i18n::t("Device Emulator: On (click to disable)")
                 } else {
-                    "Device Emulator: Preview mobile & desktop screen sizes"
+                    rustudio_core::i18n::t("Device Emulator: Preview mobile & desktop screen sizes")
                 },
             );
             if dev_emul && dev_enabled {
@@ -174,9 +176,9 @@ impl Editor {
             let pm_color = if self.plugin_mode && pm_enabled { pal.accent } else { pal.text };
             let pm_resp = top_icon(ui, "arrows-maximize", pm_color, pm_enabled).on_hover_text(
                 if self.plugin_mode {
-                    "Plugin Mode: On (click to return to Studio GUI)"
+                    rustudio_core::i18n::t("Plugin Mode: On (click to return to Studio GUI)")
                 } else {
-                    "Plugin Mode: Fullscreen viewport & plugins (hides Studio GUI)"
+                    rustudio_core::i18n::t("Plugin Mode: Fullscreen viewport & plugins (hides Studio GUI)")
                 },
             );
             if self.plugin_mode && pm_enabled {
@@ -243,35 +245,35 @@ impl Editor {
                                         ui.add_space(4.0);
 
                                         if top_icon(ui, "arrow-back-up", pal.text, can_undo)
-                                            .on_hover_text("Undo (Ctrl+Z)")
+                                            .on_hover_text(rustudio_core::i18n::t("Undo (Ctrl+Z)"))
                                             .clicked()
                                             && can_undo
                                         {
                                             do_undo = true;
                                         }
                                         if top_icon(ui, "arrow-forward-up", pal.text, can_redo)
-                                            .on_hover_text("Redo (Ctrl+Y)")
+                                            .on_hover_text(rustudio_core::i18n::t("Redo (Ctrl+Y)"))
                                             .clicked()
                                             && can_redo
                                         {
                                             do_redo = true;
                                         }
                                         if top_icon(ui, "copy", pal.text, can_edit_sel)
-                                            .on_hover_text("Duplicate (Ctrl+D)")
+                                            .on_hover_text(rustudio_core::i18n::t("Duplicate (Ctrl+D)"))
                                             .clicked()
                                             && can_edit_sel
                                         {
                                             do_dup = true;
                                         }
                                         if top_icon(ui, "trash", pal.danger, can_edit_sel)
-                                            .on_hover_text("Delete (Del)")
+                                            .on_hover_text(rustudio_core::i18n::t("Delete (Del)"))
                                             .clicked()
                                             && can_edit_sel
                                         {
                                             do_del = true;
                                         }
                                         if top_icon(ui, "focus-2", pal.accent, has_sel)
-                                            .on_hover_text("Teleport Camera to Selection (F)")
+                                            .on_hover_text(rustudio_core::i18n::t("Teleport Camera to Selection (F)"))
                                             .clicked()
                                             && has_sel
                                         {
@@ -317,7 +319,7 @@ impl Editor {
                 }
                 let col = if active { pal.text } else { pal.text_muted };
                 let font = egui::FontId::proportional(13.0);
-                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, t.label(), font, col);
+                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, rustudio_core::i18n::t(t.label()), font, col);
                 self.ui_rects.insert(tab_rect_key(t), r);
                 if resp.clicked() {
                     self.ui.tab = t;
@@ -327,7 +329,7 @@ impl Editor {
             let font = egui::FontId::proportional(15.0);
             ui.painter().text(plus.center(), egui::Align2::CENTER_CENTER, "+", font, pal.text_muted);
             ui.interact(plus, egui::Id::new("ribbon_tab_add"), Sense::hover())
-                .on_hover_text("Custom tabs: not in rustudio yet");
+                .on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Custom tabs"), rustudio_core::i18n::t("not in rustudio yet")));
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
@@ -340,29 +342,29 @@ impl Editor {
                     self.game.account.open = !self.game.account.open;
                     self.game.account.adding = false;
                 }
-                top_icon(ui, "bell", pal.text, false).on_hover_text("Notifications: not in rustudio yet");
+                top_icon(ui, "bell", pal.text, false).on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Notifications"), rustudio_core::i18n::t("not in rustudio yet")));
                 let tc = match (&self.game.doc.cloud, &self.cloud.status) {
                     (Some(o), Some((u, s))) if *u == o.universe_id => {
                         self.describe_team_create_status(*u, s)
                     }
-                    _ => "Open a Team Create place to see its live collaborators".into(),
+                    _ => rustudio_core::i18n::t("Open a Team Create place to see its live collaborators").into_owned(),
                 };
                 if top_icon(ui, "users-group", pal.text, true).on_hover_text(tc).clicked() {self.cloud.live_collaborators_open=true;}
                 let share_tip = if self.game.doc.cloud.is_some() {
-                    "Copy Roblox Experience link"
+                    rustudio_core::i18n::t("Copy Roblox Experience link")
                 } else {
-                    "Share / Collaborate"
+                    rustudio_core::i18n::t("Share / Collaborate")
                 };
                 if top_icon(ui, "share", pal.text, true).on_hover_text(share_tip).clicked() {
                     if let Some(cloud) = &self.game.doc.cloud {
                         let url = format!("https://www.roblox.com/games/{}", cloud.place_id);
                         ui.ctx().copy_text(url.clone());
-                        self.info(format!("Copied place link: {url}"));
+                        self.info(format!("{}: {url}", rustudio_core::i18n::t("Copied place link")));
                     } else {
                         self.cloud.live_collaborators_open = true;
                     }
                 }
-                let collab_btn = egui::Button::new(egui::RichText::new("Collaborate").size(12.5).color(pal.text))
+                let collab_btn = egui::Button::new(egui::RichText::new(rustudio_core::i18n::t("Collaborate")).size(12.5).color(pal.text))
                     .fill(pal.pill_bg)
                     .stroke(egui::Stroke::new(1.0, pal.border))
                     .corner_radius(egui::CornerRadius::same(6))
@@ -553,7 +555,7 @@ impl Editor {
                     self.rb(ui, "file-import", "Import Plugin", "import_local_plugin", false, a);
                     let pm_enabled = self.game.play.is_none();
                     let pm_resp = ribbon_button(ui, "arrows-maximize", "Plugin Mode", self.plugin_mode, pm_enabled)
-                        .on_hover_text("Fullscreen viewport & plugins (hides Studio GUI)");
+                        .on_hover_text(rustudio_core::i18n::t("Fullscreen viewport & plugins (hides Studio GUI)"));
                     self.ui_rects.insert("plugins.plugin_mode", pm_resp.rect);
                     if pm_enabled && pm_resp.clicked() {
                         self.plugin_mode = !self.plugin_mode;
@@ -637,6 +639,8 @@ impl Editor {
         enabled: bool,
     ) -> egui::Response {
         let pal = theme::current();
+        let label_cow = rustudio_core::i18n::t(label);
+        let label = label_cow.as_ref();
         let font = egui::FontId::proportional(11.5);
         let tw = ui.fonts_mut(|f| f.layout_no_wrap(label.into(), font.clone(), pal.text).size().x);
         let w = (tw + 10.0).max(48.0);
@@ -683,9 +687,9 @@ impl Editor {
                 "toolbox" | "terrain_editor" | "character" | "material" | "tool_select" | "tool_move" | "tool_scale" | "tool_rotate"
                     if self.builtin_tools.plugins_enabled =>
                 {
-                    format!("{label}: Roblox's built-in plugin is unavailable")
+                    format!("{}: {}", rustudio_core::i18n::t(label), rustudio_core::i18n::t("Roblox's built-in plugin is unavailable"))
                 }
-                _ => format!("{label}: not in rustudio yet"),
+                _ => format!("{}: {}", rustudio_core::i18n::t(label), rustudio_core::i18n::t("not in rustudio yet")),
             };
             resp.on_hover_text(tip);
         }
@@ -710,28 +714,28 @@ impl Editor {
             *act = Some("import_3d".into());
         }
         egui::Popup::menu(&ar).show(|ui| {
-            if ui.button("Import 3D… (Ctrl+M)").clicked() {
+            if ui.button(rustudio_core::i18n::t("Import 3D… (Ctrl+M)")).clicked() {
                 *act = Some("import_3d".into());
                 ui.close();
             }
-            if ui.button("Import Roblox Model…").clicked() {
+            if ui.button(rustudio_core::i18n::t("Import Roblox Model…")).clicked() {
                 *act = Some("import_model".into());
                 ui.close();
             }
             ui.separator();
-            if ui.button("Import Animation…").clicked() {
+            if ui.button(rustudio_core::i18n::t("Import Animation…")).clicked() {
                 *act = Some("import_animation".into());
                 ui.close();
             }
-            if ui.button("Import Image…").clicked() {
+            if ui.button(rustudio_core::i18n::t("Import Image…")).clicked() {
                 *act = Some("import_image".into());
                 ui.close();
             }
-            if ui.button("Import Audio…").clicked() {
+            if ui.button(rustudio_core::i18n::t("Import Audio…")).clicked() {
                 *act = Some("import_audio".into());
                 ui.close();
             }
-            if ui.button("Import Script…").clicked() {
+            if ui.button(rustudio_core::i18n::t("Import Script…")).clicked() {
                 *act = Some("import_script".into());
                 ui.close();
             }
@@ -799,7 +803,7 @@ impl Editor {
             let arrow = Rect::from_min_size(resp.rect.right_top() + Vec2::new(-13.0, 18.0), Vec2::splat(12.0));
             rustudio_engine::ti::paint(ui.painter(), arrow, "chevron-down", theme::current().text_muted);
             if !enabled {
-                resp.on_hover_text("Constraint: select one or more parts first");
+                resp.on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Constraint"), rustudio_core::i18n::t("select one or more parts first")));
                 return;
             }
             const NATIVE_CONSTRAINTS: &[(&str, &str)] = &[
@@ -825,7 +829,7 @@ impl Editor {
                 .show(|ui| {
                     ui.set_min_width(168.0);
                     for &(cls, label) in NATIVE_CONSTRAINTS {
-                        if ui.selectable_label(false, label).clicked() {
+                        if ui.selectable_label(false, rustudio_core::i18n::t(label)).clicked() {
                             *act = Some(format!("constraint:{cls}"));
                             ui.close();
                         }
@@ -868,7 +872,7 @@ impl Editor {
                         if !self.paint_builtin_icon(&ctx, &p, ir, &btn.icon, Color32::WHITE) {
                             rustudio_engine::ti::paint(&p, ir, "link", ribbon_icon_color("link", &theme::current()));
                         }
-                        if ui.selectable_label(btn.active, label).clicked() {
+                        if ui.selectable_label(btn.active, rustudio_core::i18n::t(label)).clicked() {
                             *act = Some(format!("constraint:{tb}"));
                             ui.close();
                         }
@@ -918,9 +922,9 @@ impl Editor {
         let arrow = Rect::from_min_size(resp.rect.right_top() + Vec2::new(-13.0, 18.0), Vec2::splat(12.0));
         rustudio_engine::ti::paint(ui.painter(), arrow, "chevron-down", theme::current().text_muted);
         let resp = resp.on_hover_text(if has_gui {
-            "AnchorPoint & Alignment presets for selected GuiObjects"
+            rustudio_core::i18n::t("AnchorPoint & Alignment presets for selected GuiObjects")
         } else {
-            "Select a GuiObject to set AnchorPoint or align to parent"
+            rustudio_core::i18n::t("Select a GuiObject to set AnchorPoint or align to parent")
         });
         if !edit {
             return;
@@ -936,7 +940,7 @@ impl Editor {
                 ui.label(egui::RichText::new("AnchorPoint").size(12.5).strong().color(pal.text));
                 if !has_gui {
                     ui.label(
-                        egui::RichText::new("Select a GuiObject to apply presets.")
+                        egui::RichText::new(rustudio_core::i18n::t("Select a GuiObject to apply presets."))
                             .size(11.0)
                             .color(pal.text_muted),
                     );
@@ -1004,7 +1008,7 @@ impl Editor {
                     }
                     ui.separator();
                     if ui
-                        .add_sized(Vec2::new(186.0, 30.0), egui::Button::new("Center in Parent"))
+                        .add_sized(Vec2::new(186.0, 30.0), egui::Button::new(rustudio_core::i18n::t("Center in Parent")))
                         .on_hover_text("AnchorPoint = (0.5, 0.5), Position = (0.5, 0, 0.5, 0)")
                         .clicked()
                     {
@@ -1012,7 +1016,7 @@ impl Editor {
                         ui.close();
                     }
                     if ui
-                        .add_sized(Vec2::new(186.0, 30.0), egui::Button::new("Fill Parent"))
+                        .add_sized(Vec2::new(186.0, 30.0), egui::Button::new(rustudio_core::i18n::t("Fill Parent")))
                         .on_hover_text("AnchorPoint = (0, 0), Position = (0, 0, 0, 0), Size = (1, 0, 1, 0)")
                         .clicked()
                     {
@@ -1065,20 +1069,20 @@ impl Editor {
         ui.add_space(2.0);
 
         if !enabled {
-            let tip = format!("{label}: select where it goes first");
+            let tip = format!("{}: {}", rustudio_core::i18n::t(label), rustudio_core::i18n::t("select where it goes first"));
             resp.on_hover_text(tip.as_str());
             ar.on_hover_text(tip);
             return;
         }
 
         if resp
-            .on_hover_text(format!("Insert {primary_class}"))
+            .on_hover_text(format!("{} {primary_class}", rustudio_core::i18n::t("Insert")))
             .clicked()
         {
             *act = Some(format!("class:{primary_class}"));
         }
 
-        let ar = ar.on_hover_text(format!("More {label} classes…"));
+        let ar = ar.on_hover_text(rustudio_core::i18n::t("More {label} classes…").replace("{label}", &rustudio_core::i18n::t(label)));
         egui::Popup::menu(&ar)
             .id(egui::Id::new(("class_split_menu", id)))
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -1118,6 +1122,8 @@ impl Editor {
     fn class_menu_button(&mut self, ui: &mut egui::Ui, icon: &str, label: &str, action: &str, classes: &[&str], act: &mut Option<String>) {
         let pal = theme::current();
         let (enabled, _) = self.action_state(action);
+        let label_cow = rustudio_core::i18n::t(label);
+        let label = label_cow.as_ref();
         let font = egui::FontId::proportional(11.5);
         let tw = ui.fonts_mut(|f| f.layout_no_wrap(label.into(), font.clone(), pal.text).size().x);
         let chev_w = 14.0;
@@ -1139,7 +1145,7 @@ impl Editor {
         let chev = Rect::from_center_size(egui::pos2(r.right() - chev_w * 0.5, r.center().y - 4.0), Vec2::splat(11.0));
         rustudio_engine::ti::paint(p, chev, "chevron-down", chev_col);
         if !enabled {
-            resp.on_hover_text(format!("{label}: select where it goes first"));
+            resp.on_hover_text(format!("{label}: {}", rustudio_core::i18n::t("select where it goes first")));
             return;
         }
         egui::Popup::menu(&resp)
@@ -1196,7 +1202,7 @@ impl Editor {
                 ("Corner Wedge", "part_corner"),
                 ("Cylinder", "part_cylinder"),
             ] {
-                if ui.button(label).clicked() {
+                if ui.button(rustudio_core::i18n::t(label)).clicked() {
                     *act = Some(a.into());
                     ui.close();
                 }
@@ -1215,7 +1221,7 @@ impl Editor {
         self.ui_rects.insert("model.geometric", resp.rect);
         let arrow = Rect::from_min_size(resp.rect.right_top() + Vec2::new(-13.0, 18.0), Vec2::splat(12.0));
         rustudio_engine::ti::paint(ui.painter(), arrow, "chevron-down", theme::current().text_muted);
-        let resp = resp.on_hover_text("Dragger settings: movement mode, collisions, joins and snapping");
+        let resp = resp.on_hover_text(rustudio_core::i18n::t("Dragger settings: movement mode, collisions, joins and snapping"));
         egui::Popup::menu(&resp)
             .id(egui::Id::new(DRAGGER_MENU_ID))
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -1227,7 +1233,7 @@ impl Editor {
         ui.set_width(186.0);
         ui.spacing_mut().item_spacing.y = 6.0;
         let head = |ui: &mut egui::Ui, t: &str| {
-            ui.label(egui::RichText::new(t).size(12.5).color(pal.text));
+            ui.label(egui::RichText::new(rustudio_core::i18n::t(t)).size(12.5).color(pal.text));
         };
         ui.add_space(2.0);
         head(ui, "Dragger modes");
@@ -1246,26 +1252,26 @@ impl Editor {
             } else if resp.hovered() {
                 ui.painter().rect_filled(half.shrink(2.0), 4.0, pal.hover);
             }
-            ui.painter().text(half.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(13.0),
+            ui.painter().text(half.center(), egui::Align2::CENTER_CENTER, rustudio_core::i18n::t(label), egui::FontId::proportional(13.0),
                 if on { pal.text } else { pal.text_muted });
             if resp.clicked() {
                 self.physical_drag = physical;
             }
         }
         ui.add_space(2.0);
-        let r = ui.checkbox(&mut self.collisions, "Collisions")
-            .on_hover_text("Physical drags and handle moves / scales stop where parts would overlap");
+        let r = ui.checkbox(&mut self.collisions, rustudio_core::i18n::t("Collisions"))
+            .on_hover_text(rustudio_core::i18n::t("Physical drags and handle moves / scales stop where parts would overlap"));
         self.ui_rects.insert("dragger.collisions", r.rect);
-        let r = ui.checkbox(&mut self.join_surfaces, "Join Surfaces")
-            .on_hover_text("Dropped parts are welded to the parts they touch");
+        let r = ui.checkbox(&mut self.join_surfaces, rustudio_core::i18n::t("Join Surfaces"))
+            .on_hover_text(rustudio_core::i18n::t("Dropped parts are welded to the parts they touch"));
         self.ui_rects.insert("dragger.join", r.rect);
         ui.add_space(2.0);
         head(ui, "Snap");
-        let r = ui.checkbox(&mut self.use_bounding_boxes, "Use Bounding Boxes")
-            .on_hover_text("Drop onto the bounding box of the part under the mouse instead of its shape");
+        let r = ui.checkbox(&mut self.use_bounding_boxes, rustudio_core::i18n::t("Use Bounding Boxes"))
+            .on_hover_text(rustudio_core::i18n::t("Drop onto the bounding box of the part under the mouse instead of its shape"));
         self.ui_rects.insert("dragger.bbox", r.rect);
-        let r = ui.checkbox(&mut self.part_snap, "Snap to Parts")
-            .on_hover_text("Snap the dragged selection's edges and centre to the target's (Shift+C)");
+        let r = ui.checkbox(&mut self.part_snap, rustudio_core::i18n::t("Snap to Parts"))
+            .on_hover_text(rustudio_core::i18n::t("Snap the dragged selection's edges and centre to the target's (Shift+C)"));
         self.ui_rects.insert("dragger.part_snap", r.rect);
         ui.add_space(2.0);
     }
@@ -1278,7 +1284,7 @@ impl Editor {
             ui.add_space(6.0);
             ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
             ui.horizontal(|ui| {
-                ui.checkbox(&mut self.game.snap_move, "").on_hover_text("Snap moves to the grid");
+                ui.checkbox(&mut self.game.snap_move, "").on_hover_text(rustudio_core::i18n::t("Snap moves to the grid"));
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                 rustudio_engine::ti::paint(ui.painter(), r, "arrows-move", theme::current().text_muted);
                 let dv = egui::DragValue::new(&mut self.game.move_inc).range(0.01..=512.0).speed(0.1).suffix(" studs");
@@ -1287,7 +1293,7 @@ impl Editor {
                 }
             });
             ui.horizontal(|ui| {
-                ui.checkbox(&mut self.game.snap_rotate, "").on_hover_text("Snap rotation");
+                ui.checkbox(&mut self.game.snap_rotate, "").on_hover_text(rustudio_core::i18n::t("Snap rotation"));
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                 rustudio_engine::ti::paint(ui.painter(), r, "rotate", theme::current().text_muted);
                 let dv = egui::DragValue::new(&mut self.game.rotate_inc).range(0.1..=180.0).speed(0.5).suffix("°");

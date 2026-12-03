@@ -1162,7 +1162,7 @@ impl MobileWindowManager {
                     title_clip.text(
                         Pos2::new(text_x, layout.title_text_rect.center().y),
                         Align2::LEFT_CENTER,
-                        &self.windows[idx].title,
+                        rustudio_core::i18n::t(&self.windows[idx].title),
                         FontId::proportional(if self.touch_mode { 13.5 } else { 12.5 }),
                         chevron_color,
                     );
@@ -1170,7 +1170,7 @@ impl MobileWindowManager {
                     // Title-bar action button: Minimize (−).
                     let min_resp = ui
                         .interact(layout.min_rect, ui.id().with("min_btn"), Sense::click())
-                        .on_hover_text("Minimize panel");
+                        .on_hover_text(rustudio_core::i18n::t("Minimize panel"));
                     let min_fill = if min_resp.is_pointer_button_down_on() {
                         pal.tab_active
                     } else if min_resp.hovered() {
@@ -1199,7 +1199,7 @@ impl MobileWindowManager {
                     // Title-bar action button: Dock back.
                     let dock_resp = ui
                         .interact(layout.dock_rect, ui.id().with("dock_btn"), Sense::click())
-                        .on_hover_text("Dock back into main layout");
+                        .on_hover_text(rustudio_core::i18n::t("Dock back into main layout"));
                     let dock_fill = if dock_resp.is_pointer_button_down_on() {
                         pal.tab_active
                     } else if dock_resp.hovered() {
@@ -1217,7 +1217,7 @@ impl MobileWindowManager {
                     painter.text(
                         layout.dock_rect.center(),
                         Align2::CENTER_CENTER,
-                        "Dock",
+                        rustudio_core::i18n::t("Dock"),
                         FontId::proportional(if self.touch_mode { 11.5 } else { 10.5 }),
                         pal.text,
                     );
@@ -1229,7 +1229,7 @@ impl MobileWindowManager {
                     // Title-bar action button: Close (×).
                     let close_resp = ui
                         .interact(layout.close_rect, ui.id().with("close_btn"), Sense::click())
-                        .on_hover_text("Close panel");
+                        .on_hover_text(rustudio_core::i18n::t("Close panel"));
                     let close_hot = close_resp.hovered() || close_resp.is_pointer_button_down_on();
                     let close_fill = if close_resp.is_pointer_button_down_on() {
                         pal.danger
