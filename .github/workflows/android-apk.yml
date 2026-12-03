@@ -77,17 +77,41 @@ jobs:
       - name: Install Linux audio/input dev headers
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
 
-      - name: Run core, API, IntelliSense & import unit tests
+      - name: Core API unit tests
         env:
           CARGO_PROFILE_TEST_DEBUG: 0
           CARGO_INCREMENTAL: 0
-        run: |
-          cargo test --locked -p rustudio-core --lib api
-          cargo test --locked -p rustudio-core --lib rustudio_settings
-          cargo test --locked -p rustudio-core --lib i18n
-          cargo test --locked -p rustudio-render --lib gpu_caps
-          cargo test --locked --lib luau_intellisense
-          cargo test --locked --lib import_studio
+        run: cargo test --locked -p rustudio-core --lib api
+
+      - name: Core settings unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: cargo test --locked -p rustudio-core --lib rustudio_settings
+
+      - name: Core i18n unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: cargo test --locked -p rustudio-core --lib i18n
+
+      - name: Render GPU caps unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: cargo test --locked -p rustudio-render --lib gpu_caps
+
+      - name: Luau IntelliSense unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: cargo test --locked --lib luau_intellisense
+
+      - name: Studio import unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: cargo test --locked --lib import_studio
 
   build-arch:
     name: Build Native Lib (${{ matrix.arch }})
