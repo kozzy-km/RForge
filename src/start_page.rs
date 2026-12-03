@@ -1058,7 +1058,7 @@ impl Editor {
             ui.horizontal(|ui| {
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new(format!("rustudio {}", env!("CARGO_PKG_VERSION")))
+                    RichText::new(format!("RForge {}", env!("CARGO_PKG_VERSION")))
                         .size(11.5)
                         .color(theme::current().text_dim),
                 );
@@ -2102,12 +2102,20 @@ fn rounded_icon_input(
 }
 
 fn pill_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
-    let b = egui::Button::new(RichText::new(rustudio_core::i18n::t(label)).size(13.0).color(theme::current().text))
-        .fill(theme::current().pill_bg)
-        .stroke(Stroke::new(1.0, theme::current().border))
+    let pal = theme::current();
+    let b = egui::Button::new(RichText::new(rustudio_core::i18n::t(label)).size(13.0).color(pal.text))
         .corner_radius(CornerRadius::same(8));
     ui.scope(|ui| {
         ui.spacing_mut().button_padding = Vec2::new(14.0, 6.0);
+        // Feed the colours through the widget visuals rather than `fill`/`stroke`
+        // so egui interpolates them across hover/press with `animation_time`.
+        let v = ui.visuals_mut();
+        v.widgets.inactive.weak_bg_fill = pal.pill_bg;
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, pal.border);
+        v.widgets.hovered.weak_bg_fill = pal.pill_hover;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, pal.border_strong);
+        v.widgets.active.weak_bg_fill = pal.pill_hover;
+        v.widgets.active.bg_stroke = Stroke::new(1.0, pal.border_strong);
         ui.add_enabled(enabled, b).clicked()
     })
     .inner
@@ -2145,23 +2153,38 @@ fn card(ui: &mut egui::Ui, card_w: f32, title: &str, sub: &str, thumb: impl FnOn
 }
 
 fn paint_card(ui: &egui::Ui, r: Rect, hov: bool, title: &str, sub: &str, thumb: impl FnOnce(&egui::Painter, Rect)) {
-    let p = ui.painter().with_clip_rect(r);
-    let card_w = r.width();
-    p.rect_filled(r, CornerRadius::same(10), if hov { theme::current().start_card_hover } else { theme::current().start_card });
-    let tr = Rect::from_min_size(r.min, Vec2::new(card_w, THUMB_H));
+    let pal = theme::current();
+    // Hover: the card lifts a couple of pixels, its surface and border warm up,
+    // and a soft shadow grows underneath. The hit rect stays `r`, so the lift
+    // never moves the target out from under the pointer.
+    let t = crate::motion::hover(ui.ctx(), egui::Id::new(("rforge_card_mv", title)), hov);
+    let cr = crate::motion::lift(r, t, 2.5);
+    let p = ui.painter().with_clip_rect(cr.expand(3.0));
+    let card_w = cr.width();
+    if t > 0.0 {
+        let shadow = egui::epaint::Shadow {
+            offset: [0, (2.0 + 4.0 * t) as i8],
+            blur: (6.0 + 12.0 * t) as u8,
+            spread: 0,
+            color: crate::motion::fade(pal.overlay_scrim, t),
+        };
+        p.add(shadow.as_shape(cr, CornerRadius::same(10)));
+    }
+    p.rect_filled(cr, CornerRadius::same(10), crate::motion::mix(pal.start_card, pal.start_card_hover, t));
+    let tr = Rect::from_min_size(cr.min, Vec2::new(card_w, THUMB_H));
     thumb(&p.with_clip_rect(tr), tr);
     p.rect_stroke(
-        r,
+        cr,
         CornerRadius::same(10),
-        Stroke::new(if hov { 1.5 } else { 1.0 }, if hov { theme::current().accent } else { theme::current().border }),
+        Stroke::new(1.0 + 0.5 * t, crate::motion::mix(pal.border, pal.accent, t)),
         egui::StrokeKind::Inside,
     );
     let font = egui::FontId::proportional(13.5);
     let title = elide(&p, title, &font, (card_w - 22.0).max(20.0));
-    p.text(Pos2::new(r.min.x + 12.0, tr.max.y + 18.0), egui::Align2::LEFT_CENTER, title, font, theme::current().text);
+    p.text(Pos2::new(cr.min.x + 12.0, tr.max.y + 18.0), egui::Align2::LEFT_CENTER, title, font, pal.text);
     let small = egui::FontId::proportional(11.5);
     let sub = elide(&p, sub, &small, (card_w - 22.0).max(20.0));
-    p.text(Pos2::new(r.min.x + 12.0, tr.max.y + 37.0), egui::Align2::LEFT_CENTER, sub, small, theme::current().text_muted);
+    p.text(Pos2::new(cr.min.x + 12.0, tr.max.y + 37.0), egui::Align2::LEFT_CENTER, sub, small, pal.text_muted);
     if hov {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -2541,7 +2564,7 @@ mod tests {
             }
             let got = doc.prop(r, prop).map(|v| super::studio_diff::norm(doc, &v)).unwrap_or_else(|| "<none>".into());
             if got != *value {
-                bad.push(format!("{path}.{prop}: Studio {value}, rustudio {got}"));
+                bad.push(format!("{path}.{prop}: Studio {value}, RForge {got}"));
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));

@@ -299,7 +299,7 @@ fn load_into(s: &mut Store, f: &std::path::Path) {
     let map: serde_json::Map<String, serde_json::Value> = match serde_json::from_str(&text) {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("rustudio: ignoring {}: {e}", f.display());
+            eprintln!("RForge: ignoring {}: {e}", f.display());
             return;
         }
     };
@@ -674,7 +674,7 @@ pub fn live(prop: &str) -> Option<i64> {
 }
 
 pub fn version() -> String {
-    format!("{} (rustudio)", env!("CARGO_PKG_VERSION"))
+    format!("{} (RForge)", env!("CARGO_PKG_VERSION"))
 }
 
 /// What a row shows in its value column.
@@ -1615,7 +1615,8 @@ impl Dialog {
                 // Built-in cards
                 let show_christmas = theme::is_christmas_season() || active_id.eq_ignore_ascii_case("christmas");
                 let mut builtins: Vec<(&str, &str, Option<&str>, theme::ThemePalette)> = vec![
-                    ("studio", "Studio", Some("DEFAULT"), theme::studio_palette()),
+                    ("creator", "Creator", Some("DEFAULT"), theme::creator_palette()),
+                    ("studio", "Studio", None, theme::studio_palette()),
                     ("dark", "Dark", None, theme::dark_palette()),
                     ("light", "Light", None, theme::light_palette()),
                 ];
@@ -1634,15 +1635,15 @@ impl Dialog {
                         ui.spacing_mut().item_spacing = Vec2::new(card_gap, 0.0);
                         for &(id, name, badge, pal) in chunk {
                             let selected = active_id.eq_ignore_ascii_case(id);
-                            let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, 86.0), Sense::click());
-                            let p = ui.painter();
-                            let bg = if resp.hovered() { t.card_hover } else { t.card };
+                            let (r0, resp) = ui.allocate_exact_size(Vec2::new(card_w, 86.0), Sense::click());
+                            let hv = crate::motion::hover(ui.ctx(), resp.id.with("mv"), resp.hovered());
+                            let r = crate::motion::lift(r0, hv, 2.0);
+                            let p = ui.painter().with_clip_rect(r0.expand(3.0));
+                            let bg = crate::motion::mix(t.card, t.card_hover, hv);
                             let stroke = if selected {
                                 egui::Stroke::new(2.0, t.accent)
-                            } else if resp.hovered() {
-                                egui::Stroke::new(1.0, t.border_strong)
                             } else {
-                                egui::Stroke::new(1.0, t.border)
+                                egui::Stroke::new(1.0, crate::motion::mix(t.border, t.border_strong, hv))
                             };
                             p.rect_filled(r, 8.0, bg);
                             p.rect_stroke(r, 8.0, stroke, egui::StrokeKind::Inside);
@@ -1669,7 +1670,7 @@ impl Dialog {
                             if selected {
                                 let cr = Rect::from_center_size(Pos2::new(r.max.x - 18.0, r.min.y + 18.0), Vec2::splat(18.0));
                                 p.circle_filled(cr.center(), 9.0, t.accent);
-                                rustudio_engine::ti::paint(p, cr.shrink(3.5), "check", t.text_on_accent);
+                                rustudio_engine::ti::paint(&p, cr.shrink(3.5), "check", t.text_on_accent);
                             }
 
                             // Swatch strip (canvas, panel, accent, text)

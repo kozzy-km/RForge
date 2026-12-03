@@ -36,7 +36,7 @@ fn flag(a: &J, k: &str, d: bool) -> bool {
 fn path_arg(a: &J, k: &str) -> R<PathBuf> {
     let p = PathBuf::from(req(a, k)?);
     if !p.is_absolute() {
-        return Err(format!("\"{k}\" must be an absolute path (rustudio's working folder isn't the agent's)"));
+        return Err(format!("\"{k}\" must be an absolute path (RForge's working folder isn't the agent's)"));
     }
     Ok(p)
 }
@@ -573,7 +573,7 @@ impl Editor {
                 return Err("Nothing was moved: services and the DataModel stay where they are".into());
             }
             if self.game.doc.dom.get_by_ref(r).map(|i| i.parent()) != Some(p) && self.game.doc.reparent(&[r], p) == 0 {
-                return Err("Nothing was moved: rustudio refused that parent".into());
+                return Err("Nothing was moved: RForge refused that parent".into());
             }
         }
         if let Some(n) = name {
@@ -1033,7 +1033,7 @@ impl Editor {
                     Some(_) => {}
                 }
                 let output = self.mcp.output.text_since(*out_from, 200);
-                let mut r = ToolResult::json(&json!({ "error": "still running at the timeout; it keeps running in rustudio, its return values are dropped", "output": output }));
+                let mut r = ToolResult::json(&json!({ "error": "still running at the timeout; it keeps running in RForge, its return values are dropped", "output": output }));
                 r.is_error = true;
                 r
             }

@@ -296,7 +296,7 @@ pub fn load_saved_config() {
     if let Some(v) = crate::rustudio_settings::saved_value(SETTINGS_KEY) {
         match serde_json::from_value::<Config>(v) {
             Ok(cfg) => set_config(cfg),
-            Err(e) => eprintln!("rustudio: ignoring the saved profiler settings: {e}"),
+            Err(e) => eprintln!("RForge: ignoring the saved profiler settings: {e}"),
         }
     }
 }

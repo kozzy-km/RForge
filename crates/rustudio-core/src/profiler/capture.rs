@@ -225,7 +225,7 @@ impl CounterTrack {
 /// Where and how a capture was made.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Meta {
-    /// "rustudio 0.3.0" etc.
+    /// "RForge 0.3.0" etc.
     pub app: String,
     /// The machine / OS ("linux x86_64").
     pub platform: String,
@@ -267,7 +267,7 @@ pub struct Meta {
 impl Default for Meta {
     fn default() -> Self {
         Meta {
-            app: format!("rustudio {}", env!("CARGO_PKG_VERSION")),
+            app: format!("RForge {}", env!("CARGO_PKG_VERSION")),
             platform: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
             host: std::env::var("HOSTNAME")
                 .ok()

@@ -742,7 +742,7 @@ pub fn build_demo_parts(doc: &mut Document) -> Ref {
                 sss,
                 InstanceBuilder::new("Script")
                     .with_name("Main")
-                    .with_property("Source", "print(\"Hello from rustudio\")\n".to_string()),
+                    .with_property("Source", "print(\"Hello from RForge\")\n".to_string()),
             );
         }
         last

@@ -69,7 +69,7 @@ adb logcat -s rustudio RustStdoutStderr
 editor at opt-level 1 with debug assertions and overflow checks in every
 crate (Cargo's dev profile): several times slower in the physics, the Luau
 runtime and the renderer's CPU side, and a phone shows it first. The
-start line in logcat says which one is running (`rustudio … starting
+start line in logcat says which one is running (`RForge … starting
 (Android API 33; debug build, aarch64 android)` / `release build, …`).
 
 `x build` without `--pem` signs with xbuild's debug key (installs with
@@ -671,7 +671,7 @@ Settings > RForge, and the MicroProfiler). What a phone gets from it:
   reads `.rsprof` captures; `RUSTUDIO_GPU_TIMING=1` adds the GPU time per
   pass group from timestamp queries where the driver has them inside
   encoders (`gpu_timing.rs`; Adreno and Mali do, through Turnip and PanVK
-  too). And "debug build" in the start-up line (`rustudio … starting`) is
+  too). And "debug build" in the start-up line (`RForge … starting`) is
   the answer before any of that: the debug APK runs the editor at
   opt-level 1 with debug assertions in every crate, several times slower
   than the release APK.

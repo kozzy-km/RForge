@@ -610,7 +610,7 @@ fn disconnect_reason(error: &str) -> String {
     let text = match code {
         Some(0x102) => "unsupported version",
         Some(0x103) => "protocol mismatch",
-        Some(0x104) => "the server could not read an edit rustudio sent (Error while receiving data)",
+        Some(0x104) => "the server could not read an edit RForge sent (Error while receiving data)",
         Some(0x105) => "Error while streaming data",
         Some(0x106) => "Error while sending data",
         Some(0x109) => "Error processing ticket",
@@ -2280,7 +2280,7 @@ impl Editor {
         }
         // The window title, as Studio's: the place's name.
         let dirty = if self.game.doc.dirty() { " •" } else { "" };
-        let title = format!("{}{dirty} - rustudio", if self.game.doc.title.is_empty() { "Untitled" } else { &self.game.doc.title });
+        let title = format!("{}{dirty} - RForge", if self.game.doc.title.is_empty() { "Untitled" } else { &self.game.doc.title });
         if title != self.cloud.window_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.cloud.window_title = title;
@@ -2620,7 +2620,7 @@ impl Editor {
         for (id, first, second) in live.model.take_conflicts() {
             let (a, b) = (crate::live_sync::path(&self.game.doc, first), crate::live_sync::path(&self.game.doc, second));
             log::warn!("Team Create (place={}): referent {id:#x} is used by both {a} and {b}", live.place);
-            self.error(format!("Team Create: the server holds two instances under one referent ({a} and {b}); rustudio will not edit or delete either. Change them in Roblox Studio"));
+            self.error(format!("Team Create: the server holds two instances under one referent ({a} and {b}); RForge will not edit or delete either. Change them in Roblox Studio"));
         }
     }
 
@@ -3911,7 +3911,7 @@ impl Editor {
                                                     .strong()
                                                     .color(pal.text_on_accent),
                                             )
-                                            .fill(pal.accent)
+                                            .fill(pal.accent_hero)
                                             .corner_radius(6.0),
                                         )
                                         .clicked()
@@ -6192,7 +6192,7 @@ impl Editor {
                                 };
                                 if let Err(err) = a.update_place(root_place_id, &place_patch) {
                                     eprintln!(
-                                        "[rustudio] Failed to sync root place {root_place_id} name for universe {u}: {err}"
+                                        "[RForge] Failed to sync root place {root_place_id} name for universe {u}: {err}"
                                     );
                                 }
                             }

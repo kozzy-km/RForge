@@ -532,7 +532,7 @@ fn studio_test_service(lua: &Lua, name: &str, this: Ref, args: &MultiValue) -> O
     let side = world(lua).map(|w| w.side).unwrap_or(Side::Server);
     let r = match name {
         // A test run's arguments (ExecutePlayModeAsync / ExecuteRunModeAsync
-        // in Studio; RUSTUDIO_TEST_ARGS, JSON, for a headless rustudio run);
+        // in Studio; RUSTUDIO_TEST_ARGS, JSON, for a headless RForge run);
         // nil in a plain Play, as Studio's.
         "GetTestArgs" => match std::env::var("RUSTUDIO_TEST_ARGS") {
             Ok(s) if !s.trim().is_empty() => json_fn(lua, "decode")
@@ -555,7 +555,7 @@ fn studio_test_service(lua: &Lua, name: &str, this: Ref, args: &MultiValue) -> O
                 })()
             }
         }
-        // Only in a server + clients test session, which rustudio doesn't run.
+        // Only in a server + clients test session, which RForge doesn't run.
         "AddPlayers" => Err(rt_err(
             "AddPlayers: can only be called from the server DataModel of a running Studio test session",
         )),

@@ -959,14 +959,14 @@ fn snooze() {
 /// The folder whose contents an update replaces: the `.app` bundle on macOS,
 /// else the executable's folder.
 fn install_root() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().and_then(|e| e.canonicalize()).map_err(|e| format!("can't find rustudio's own file: {e}"))?;
+    let exe = std::env::current_exe().and_then(|e| e.canonicalize()).map_err(|e| format!("can't find RForge's own file: {e}"))?;
     if cfg!(target_os = "macos") {
         exe.ancestors()
             .find(|p| p.extension().is_some_and(|x| x == "app"))
             .map(Path::to_path_buf)
-            .ok_or_else(|| "rustudio isn't running from an .app bundle".into())
+            .ok_or_else(|| "RForge isn't running from an .app bundle".into())
     } else {
-        exe.parent().map(Path::to_path_buf).ok_or_else(|| "rustudio's folder is unknown".into())
+        exe.parent().map(Path::to_path_buf).ok_or_else(|| "RForge's folder is unknown".into())
     }
 }
 

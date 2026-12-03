@@ -46,7 +46,7 @@ impl PlayerApp {
         rustudio_engine::mouse_lock::note_window(wayland);
         let mut game = Game::new(rs);
         game.info(format!(
-            "rustudio {} ready. Reflection database has {} classes.",
+            "RForge {} ready. Reflection database has {} classes.",
             env!("CARGO_PKG_VERSION"),
             rustudio_core::doc::db().classes.len()
         ));

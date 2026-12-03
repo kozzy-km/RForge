@@ -494,7 +494,7 @@ fn insert_player_scripts_from(doc: &mut Document, root_dir: &Path) -> Result<Vec
     );
     add(doc, "PlayerModule", player_module(root_dir));
     // Studio's loader file missing (a partial content folder) with a
-    // module to load: rustudio's own loader.
+    // module to load: RForge's own loader.
     if child_named(doc, sps, "PlayerModule").is_some() {
         add(doc, "PlayerScriptsLoader", Some(script("LocalScript", "PlayerScriptsLoader", PLAYER_SCRIPTS_LOADER.to_string())));
     }
@@ -621,7 +621,7 @@ mod tests {
     }
 
     /// No Studio content: a place's own PlayerModule in StarterPlayerScripts
-    /// (LBG's fork) still gets a PlayerScriptsLoader, rustudio's, so the
+    /// (LBG's fork) still gets a PlayerScriptsLoader, RForge's, so the
     /// fork runs; a place without a module, or with its own loader, gets
     /// nothing; a second call adds nothing.
     #[test]

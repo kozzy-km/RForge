@@ -84,11 +84,20 @@ fn top_icon(ui: &mut egui::Ui, icon: &str, color: Color32, enabled: bool) -> egu
     let pal = theme::current();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (r, resp) = ui.allocate_exact_size(Vec2::new(28.0, 24.0), sense);
-    if enabled && resp.hovered() {
-        ui.painter().rect_filled(r, 6.0, pal.hover);
+    let p = ui.painter().clone();
+    if enabled {
+        // Hover wash fades in/out; the glyph gives a small press squeeze.
+        let h = crate::motion::hover(ui.ctx(), resp.id.with("mv_h"), resp.hovered());
+        let a = crate::motion::press(ui.ctx(), resp.id.with("mv_p"), resp.is_pointer_button_down_on());
+        if h > 0.0 {
+            p.rect_filled(r, 6.0, crate::motion::fade(pal.hover, h));
+        }
+        let col = color;
+        let icon_r = crate::motion::scale(r.shrink2(Vec2::new(6.0, 4.0)), crate::motion::press_scale(a));
+        rustudio_engine::ti::paint(&p, icon_r, icon, col);
+    } else {
+        rustudio_engine::ti::paint(&p, r.shrink2(Vec2::new(6.0, 4.0)), icon, color.gamma_multiply(0.35));
     }
-    let col = if enabled { color } else { color.gamma_multiply(0.35) };
-    rustudio_engine::ti::paint(ui.painter(), r.shrink2(Vec2::new(6.0, 4.0)), icon, col);
     resp
 }
 
@@ -302,22 +311,27 @@ impl Editor {
                 }
             }
             let y = ui.min_rect().min.y;
+            // One active pill that slides between tabs instead of jumping.
+            let active_idx = RibbonTab::ALL.iter().position(|t| *t == self.ui.tab).unwrap_or(0);
+            let pill_x = crate::motion::value(
+                ui.ctx(),
+                egui::Id::new("ribbon_active_pill"),
+                x0 + active_idx as f32 * tab_w,
+                crate::motion::CARD,
+            );
+            let pill = Rect::from_min_size(egui::pos2(pill_x, y), egui::vec2(tab_w - 4.0, 24.0));
+            ui.painter().rect_filled(pill, 6.0, pal.tab_active);
+            ui.painter().rect_stroke(pill, 6.0, egui::Stroke::new(1.0, pal.border_strong), egui::StrokeKind::Inside);
             for (i, t) in RibbonTab::ALL.into_iter().enumerate() {
                 let r = Rect::from_min_size(egui::pos2(x0 + i as f32 * tab_w, y), egui::vec2(tab_w - 4.0, 24.0));
                 let resp = ui.interact(r, egui::Id::new(("ribbon_tab", i)), Sense::click());
                 let active = self.ui.tab == t;
-                let bg = if active {
-                    pal.tab_active
-                } else if resp.hovered() {
-                    pal.tab_hover
-                } else {
-                    Color32::TRANSPARENT
-                };
-                ui.painter().rect_filled(r, 6.0, bg);
-                if active {
-                    ui.painter().rect_stroke(r, 6.0, egui::Stroke::new(1.0, pal.border_strong), egui::StrokeKind::Inside);
+                // Hover wash fades in over the sliding pill.
+                let h = crate::motion::hover(ui.ctx(), resp.id.with("mv"), resp.hovered() && !active);
+                if h > 0.0 {
+                    ui.painter().rect_filled(r, 6.0, crate::motion::fade(pal.tab_hover, h));
                 }
-                let col = if active { pal.text } else { pal.text_muted };
+                let col = crate::motion::mix(pal.text_muted, pal.text, if active { 1.0 } else { h * 0.6 });
                 let font = egui::FontId::proportional(13.0);
                 ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, rustudio_core::i18n::t(t.label()), font, col);
                 self.ui_rects.insert(tab_rect_key(t), r);

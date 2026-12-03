@@ -2,7 +2,7 @@
 //!
 //! Desktops: rfd's blocking `FileDialog` stalls the event loop for as long
 //! as the dialog is open, so the window stops answering the compositor's
-//! pings and the desktop offers to kill rustudio ("rustudio is not
+//! pings and the desktop offers to kill rustudio ("RForge is not
 //! responding: Terminate / Wait"). Here the dialog is rfd's
 //! `AsyncFileDialog`, created on the UI thread (macOS needs that) and
 //! awaited on a worker thread; the app keeps drawing and picks the answer

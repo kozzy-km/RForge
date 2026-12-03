@@ -30,6 +30,7 @@ pub mod ui_pointer;
 pub mod changelog_screen;
 pub mod language_picker;
 pub mod handoff;
+pub mod motion;
 /// Vendored Nayuki QR Code generator (MIT, no dependencies) — see src/qrcodegen.rs
 /// header and NOTICE.md. Used by the "Send to PC" handoff QR.
 mod qrcodegen;
@@ -245,9 +246,9 @@ tools (no window; each exits when done):
   --script PLACE PATTERN  print the scripts whose full name contains PATTERN
   --fetch-assets DIR ID…  download public assets by id into DIR
   --install-studio-content  download Studio's built-in content from Roblox's CDN
-  --list-plugins [--json]   the local and installed plugins rustudio would load
+  --list-plugins [--json]   the local and installed plugins RForge would load
   --install-plugin ID       Get (free) + download a Creator Store plugin; --update-plugin ID
-  --uninstall-plugin ID     remove an installed plugin from rustudio
+  --uninstall-plugin ID     remove an installed plugin from RForge
   --enable-plugin ID / --disable-plugin ID   (cloud_<n>, user_<file>, asset id or file name)
   --sync-plugins            read your installed plugins from Roblox
   --import-studio-plugins [N]  list Studio installs / copy install N's plugins in
@@ -265,7 +266,7 @@ physics (environment):
   RUSTUDIO_SOLVER=studio   Studio's own (legacy) solver: the default when unset
   RUSTUDIO_SOLVER=rapier   the old physics (rapier), as before the switch; use it
                        for a place that uses what the Studio solver does not
-                       cover yet (rustudio names the class once when it sees one)
+                       cover yet (RForge names the class once when it sees one)
 ";
 
 /// Test runs (--screenshot / --self-test) re-launch themselves inside a headless
@@ -398,7 +399,7 @@ fn rerun_headless() -> Option<i32> {
     let code = match (inner, status.code()) {
         (Some(0), _) => 0,
         (Some(c), _) if c > 128 => {
-            eprintln!("rustudio: the test run was killed by signal {} (inside the headless gamescope)", c - 128);
+            eprintln!("RForge: the test run was killed by signal {} (inside the headless gamescope)", c - 128);
             c
         }
         (Some(c), _) => c,
@@ -415,7 +416,7 @@ fn rerun_headless() -> Option<i32> {
         }
     };
     // A failed run shows gamescope's lines after all (it may never have
-    // started rustudio).
+    // started RForge).
     if code != 0 && !gs_text.is_empty() {
         eprintln!("gamescope output:\n{gs_text}");
     }
@@ -723,7 +724,7 @@ pub(crate) fn wgpu_setup(mut setup: egui_wgpu::WgpuSetupCreateNew) -> egui_wgpu:
 /// command or a harness run (`src/main.rs` calls this; the Android app
 /// starts in `android::run` instead, with no command line).
 pub fn run() -> eframe::Result<()> {
-    // `rustudio mcp`: the stdio MCP bridge to the open windows (src/mcp/
+    // `RForge mcp`: the stdio MCP bridge to the open windows (src/mcp/
     // bridge.rs). No window, nothing else on stdout.
     {
         let argv: Vec<String> = std::env::args().collect();
@@ -753,7 +754,7 @@ pub fn run() -> eframe::Result<()> {
     restore_parent_fds();
     rustudio_core::diagnostics::init();
     log::info!(
-        "RusTudio {} ({}) on {}/{}",
+        "RForge {} ({}) on {}/{}",
         env!("CARGO_PKG_VERSION"),
         option_env!("RUSTUDIO_GIT").unwrap_or("unknown commit"),
         std::env::consts::OS,

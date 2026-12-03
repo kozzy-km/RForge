@@ -433,7 +433,7 @@ fn span_side(w: &mut ProfilerWindow, ui: &mut Ui, cap: &Capture, t: &Track, s: &
     header(ui, &name, Some((s.cat, w.prefs.style.cat_color(s.cat))), &format!("{lane} · depth {} · frame #{}", s.depth, crate::spaced(fno)));
     if let Some(src) = cap.location(s.loc) {
         ui.add(egui::Label::new(egui::RichText::new(src).font(egui::FontId::monospace(11.0)).color(FAINT)).truncate())
-            .on_hover_text("Where in rustudio's source this scope is opened");
+            .on_hover_text("Where in RForge's source this scope is opened");
         ui.add_space(6.0);
     }
     let (own, _) = self_and_parent(cap, t, s);

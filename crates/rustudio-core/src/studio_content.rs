@@ -264,7 +264,7 @@ pub fn spawn_background_install_if_missing() {
                         if !packages.is_empty() {
                             let names: Vec<&str> = packages.iter().map(|(p, _)| *p).collect();
                             set_download_status(DownloadUiStatus::Downloading(format!("Downloading {}…", names.join(", "))));
-                            post(false, format!("Studio content: downloading {} (new in this version of rustudio)…", names.join(", ")));
+                            post(false, format!("Studio content: downloading {} (new in this version of RForge)…", names.join(", ")));
                             match install_missing_packages(&a, &version, &root, &|msg| {
                                 set_download_status(DownloadUiStatus::Downloading(msg.to_string()));
                             }) {
@@ -358,7 +358,7 @@ pub fn spawn_background_install_if_missing() {
                     bump_install_generation();
                     set_download_status(DownloadUiStatus::Ready);
                     post(false, format!(
-                        "Studio content {v} installed in {}. Play now uses Roblox's default character and player scripts; restart rustudio to use Studio's fonts everywhere.",
+                        "Studio content {v} installed in {}. Play now uses Roblox's default character and player scripts; restart RForge to use Studio's fonts everywhere.",
                         install_dir().display()
                     ));
                     break;
@@ -374,7 +374,7 @@ pub fn spawn_background_install_if_missing() {
                 Err(e) => {
                     set_download_status(DownloadUiStatus::OfflineError(e.clone()));
                     post(true, format!(
-                        "Couldn't download Studio's built-in content: {e}. It continues where it stopped at the next start; `rustudio --install-studio-content` retries now, or point RUSTUDIO_STUDIO_DIR at a Studio install."
+                        "Couldn't download Studio's built-in content: {e}. It continues where it stopped at the next start; `RForge --install-studio-content` retries now, or point RUSTUDIO_STUDIO_DIR at a Studio install."
                     ));
                 }
             }
@@ -1730,7 +1730,7 @@ mod tests {
 
     #[test]
     fn range_resume_recovers_from_mid_stream_peer_disconnect() {
-        let payload = b"hello rustudio mobile range resume payload!".repeat(256);
+        let payload = b"hello RForge mobile range resume payload!".repeat(256);
         let zip_bytes = build_stored_zip("plugin.lua", &payload);
         let total = zip_bytes.len();
         let cut1 = total / 3;

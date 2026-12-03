@@ -565,6 +565,9 @@ impl RustudioApp {
     ) -> Self {
         crate::studio_hooks::install();
         rustudio_engine::ti::install(egui_ctx);
+        // Read the motion preference before styling, so the very first frame
+        // already honours it (no animated-then-instant flash).
+        crate::motion::refresh();
         theme::init_from_settings();
         theme::apply_to_egui(egui_ctx);
         rustudio_engine::mouse_lock::note_window(wayland);
@@ -3719,12 +3722,12 @@ impl Editor {
             && self.terrain_ed.tool.is_some_and(crate::terrain_editor::Tool::is_region)
         {
             if self.terrain_ed.clipboard.is_some() && self.harness.selftest.is_none() {
-                ctx.copy_text("rustudio: terrain region copied".to_string());
+                ctx.copy_text("RForge: terrain region copied".to_string());
             }
             return;
         }
         if self.clipboard.is_some() && self.harness.selftest.is_none() {
-            ctx.copy_text(format!("rustudio: {} object(s) copied", self.game.doc.selection.len()));
+            ctx.copy_text(format!("RForge: {} object(s) copied", self.game.doc.selection.len()));
         }
     }
 
@@ -4804,7 +4807,7 @@ impl RustudioApp {
                 }
                 Err(_) => {
                     w.fails += 1;
-                    eprintln!("rustudio: panel window {} could not be shown ({} frames)", w.key, w.fails);
+                    eprintln!("RForge: panel window {} could not be shown ({} frames)", w.key, w.fails);
                     ctx.request_repaint();
                     w.fails >= rustudio_core::mech::PANEL_WINDOW_MAX_FAILS
                 }
@@ -5756,6 +5759,12 @@ impl RustudioApp {
         }
 
         self.reset_document_tabs();
+        // One lock read per frame; the motion helpers themselves are atomic.
+        let motion_on = crate::motion::enabled();
+        crate::motion::refresh();
+        if crate::motion::enabled() != motion_on {
+            theme::apply_to_egui(&ctx);
+        }
         let theme_gen = theme::generation();
         if theme_gen != self.last_theme_gen {
             self.last_theme_gen = theme_gen;

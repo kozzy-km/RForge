@@ -231,7 +231,7 @@ pub fn todo(lua: &Lua, what: &str) {
         if let Ok(mut w) = world(lua) {
             w.output.push((
                 crate::app::Level::Warn,
-                format!("rustudio: {what} is not implemented for plugins yet"),
+                format!("RForge: {what} is not implemented for plugins yet"),
             ));
         }
     }

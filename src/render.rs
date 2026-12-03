@@ -564,7 +564,7 @@ mod gpu_tests {
         limits.max_texture_dimension_2d = adapter.limits().max_texture_dimension_2d;
         let desc = wgpu::DeviceDescriptor { required_limits: limits, ..Default::default() };
         let (device, queue) = pollster::block_on(adapter.request_device(&desc))
-            .unwrap_or_else(|e| panic!("{} ({:?}) refused rustudio's limits: {e}", info.name, info.backend));
+            .unwrap_or_else(|e| panic!("{} ({:?}) refused RForge's limits: {e}", info.name, info.backend));
         // Every quality level's build (quality.rs): the multisampled
         // shaders and the plain one, the HDR scene format and (where the
         // device has it) the 32-bit one, the light shadow atlas on and off,
@@ -610,7 +610,7 @@ mod gpu_tests {
         limits.max_texture_dimension_2d = adapter.limits().max_texture_dimension_2d;
         let desc = wgpu::DeviceDescriptor { required_limits: limits, ..Default::default() };
         let (device, queue) = pollster::block_on(adapter.request_device(&desc))
-            .unwrap_or_else(|e| panic!("{} ({:?}) refused rustudio's limits: {e}", info.name, info.backend));
+            .unwrap_or_else(|e| panic!("{} ({:?}) refused RForge's limits: {e}", info.name, info.backend));
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         // A phone's starting level (512² arrays), then more materials than
         // the arrays' first capacity, one per pack.
@@ -1153,7 +1153,7 @@ impl MaterialArrays {
     fn upload(&self, queue: &wgpu::Queue, layer: u32, maps: &crate::matpack::Pixels) {
         if layer >= self.capacity {
             // (a write past the arrays' layers would be a fatal validation error)
-            eprintln!("rustudio: material layer {layer} past the arrays' {} layers: not uploaded", self.capacity);
+            eprintln!("RForge: material layer {layer} past the arrays' {} layers: not uploaded", self.capacity);
             return;
         }
         let skip = self.skipped_mips();

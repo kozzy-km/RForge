@@ -320,7 +320,7 @@ fn lit(v: &Variant, path_of: &dyn Fn(Ref) -> Option<String>) -> Option<String> {
     })
 }
 
-/// The properties of a Studio instance that rustudio's class defaults
+/// The properties of a Studio instance that RForge's class defaults
 /// don't already give, as (name, literal), sorted by name.
 fn table_props(studio: &Document, r: Ref, scratch: &mut Document, path_of: &dyn Fn(Ref) -> Option<String>) -> Vec<(String, String)> {
     let i = studio.dom.get_by_ref(r).unwrap();

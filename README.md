@@ -10,86 +10,89 @@
   <a href="https://discord.gg/8EX6cpgsRx"><img src="https://img.shields.io/badge/Discord-community-5865F2?logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
-**RForge is a native Roblox Studio for Android, written in Rust** — open, edit
-and play Roblox places with real Luau, physics, characters and touch controls,
-right on your phone or tablet.
+RForge is Roblox Studio for Android, written in Rust. You open a place, edit it,
+script it in real Luau and hit Play, all on the phone or tablet in your hand. No
+streaming, no remote desktop, no PC sitting in the middle.
 
-It began as a fork of the excellent
-[**Rustudio-Android**](https://github.com/GoyDevv/Rustudio-Android) port, and it
-exists to do one thing well: **reshape that port into a cleaner, friendlier,
-fully multilingual Studio** that feels good to use on a small screen. RForge is
-a community project — every improvement is meant to give back to the same
-ecosystem it grew from.
+It started as a fork of
+[**Rustudio-Android**](https://github.com/GoyDevv/Rustudio-Android), the port that
+got Studio running on Android in the first place. That work is the reason this
+exists, and it deserves the credit. RForge takes it and reshapes it into something
+nicer to live in on a small screen: a cleaner look, your language, and files you
+can actually get in and out of the device.
 
-> Status: beta. It is a portable Studio experience, not a replacement for
-> desktop Studio, and it keeps getting better release by release.
+It is still beta. It is not a desktop Studio replacement and it will not pretend
+to be one. It just keeps getting better release by release.
 
 ---
 
 ## Why RForge
 
-Upstream already brought Studio to Android. RForge focuses on the parts that
-make it *pleasant* to live in every day:
+Upstream already did the hard part. RForge is about the everyday stuff.
 
-- **Speaks your language.** A first-launch language picker and full-app
-  translation in **10 languages** — English, Español, Português, Français,
-  Deutsch, Italiano, Русский, 日本語, 한국어 and 简体中文 — covering the Start
-  Page, ribbon, menus, panels, Settings and the bootstrapper. Switch any time in
-  **Settings → Interface → Language**. See [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
-- **A calm, Studio-style look.** RForge ships a clean **Studio** light theme by
-  default — soft white surfaces, near-black text and a restrained blue accent,
-  modeled on Roblox Studio and easy on the eyes. The original dark theme (and
-  Light, a seasonal Christmas theme, and your own imported XML themes) remain
-  one tap away in **Settings → Themes**.
-- **Installs beside the original.** Its own package identity means RForge lives
-  **side-by-side** with upstream rustudio, and its in-app updater reads
-  **RForge's own releases**, so an update replaces RForge in place — it never
-  installs the original next to it.
-
-## Where RForge is headed
-
-The north star is a Studio that respects the fact that you are holding the real
-target device. Near-term work includes a **local file handoff** — share the
-current `.rbxl` / `.rbxm` straight to another app, or send it to a PC on the same
-Wi-Fi by scanning a QR — so your work is never trapped on the phone. Ideas and
-contributions are welcome on the [Discord](https://discord.gg/8EX6cpgsRx) and in
-issues.
-
----
+- **It speaks your language.** There is a language picker on first launch and the
+  whole app is translated into **10 languages**: English, Español, Português,
+  Français, Deutsch, Italiano, Русский, 日本語, 한국어 and 简体中文. That covers the
+  Start Page, ribbon, menus, panels, Settings and the boot screen. Change it any
+  time in **Settings → Interface → Language**. More in
+  [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
+- **A look you can stand looking at.** The default theme is **Creator**: near black
+  background, white primary buttons, grey secondary ones, and a single blue button
+  for the action that matters most on that screen. Same idea as Creator Hub looks
+  right now. If you want light instead, **Studio** is one tap away, and there is
+  also Dark, Light, a seasonal Christmas theme, and your own imported XML themes.
+  All of it in **Settings → Themes**.
+- **It moves like a real app.** Hover, press, cards, tabs and windows are animated
+  across the whole UI, Studio included. The animations only redraw while something
+  is actually moving, so a screen sitting still costs no extra frames and no extra
+  battery. If you would rather have everything instant, turn it off in
+  **Settings → Interface → Interface animations**.
+- **Your files are not trapped on the phone.** Share the current `.rbxl` or `.rbxm`
+  straight to another app, or send it to a computer on the same Wi-Fi by scanning a
+  QR code. Both are in the ribbon next to Share, and in the Start Page card menu.
+  No cloud account needed for that part.
+- **It installs beside the original.** RForge has its own package identity, so it
+  can live next to upstream rustudio on the same device. The in-app updater reads
+  RForge's own releases, so an update replaces RForge in place and never installs
+  the original next to it.
 
 ## What you can do
 
-- **Edit** with Explorer, Properties, Output and script tabs; move / scale /
-  rotate tools with drag-duplicate; terrain brushes; pop-out panels; undo/redo.
-- **Play / Run** places with separate server and client, remotes, a physics
-  solver, R15/R6 characters, sounds, tweens and 2D/3D GUIs.
-- **Script** in real Luau with broad engine-API coverage
-  ([docs/ENGINE-GAPS.md](docs/ENGINE-GAPS.md)).
-- **Touch-first** controls: an edit-mode joystick, touch-look camera and
-  pinch-to-zoom, with multi-touch isolation so panels never leak into 3D
-  navigation.
-- **Files**: `.rbxl` / `.rbxlx` places, `.rbxm` / `.rbxmx` models, and project
-  folders (`*.project.json` with Rojo/Argon sync rules).
-- **Roblox cloud**: open your places, save/publish to your experiences, browse
-  the Creator Store and your inventory, load assets and avatars, use DataStores
-  and join Team Create.
-- **Graphics** you control: native Vulkan 1.1+ / OpenGL ES 3.0+, tile-memory
-  optimized passes, SSAO, shadows and a live performance overlay
-  ([docs/ANDROID.md](docs/ANDROID.md)).
+- **Edit** with Explorer, Properties, Output and script tabs. Move, scale and
+  rotate tools with drag to duplicate, terrain brushes, pop-out panels, undo and
+  redo.
+- **Play and Run** places with separate server and client, remotes, a physics
+  solver, R15 and R6 characters, sounds, tweens, and 2D and 3D GUIs.
+- **Script** in real Luau with broad engine API coverage. See
+  [docs/ENGINE-GAPS.md](docs/ENGINE-GAPS.md) for what is still missing.
+- **Touch controls that stay out of the way.** An edit-mode joystick, touch look
+  camera and pinch to zoom, with multi-touch isolation so dragging a panel never
+  leaks into 3D navigation.
+- **Files**: `.rbxl` and `.rbxlx` places, `.rbxm` and `.rbxmx` models, and project
+  folders (`*.project.json` with Rojo and Argon sync rules).
+- **Roblox cloud**: open your places, save and publish to your experiences, browse
+  the Creator Store and your inventory, load assets and avatars, use DataStores and
+  join Team Create.
+- **Graphics you control**: native Vulkan 1.1+ or OpenGL ES 3.0+, tile-memory
+  optimized passes, SSAO, shadows and a live performance overlay. Details in
+  [docs/ANDROID.md](docs/ANDROID.md).
 
 ## Get RForge
 
-Every push builds a universal (**arm64-v8a + x86_64**) APK in
-[CI](.github/workflows/android-apk.yml); tagged `v*` builds publish it to the
-[Releases page](https://github.com/kozzy-km/RForge/releases), which the in-app
-updater reads.
+Every push builds a universal APK (**arm64-v8a + x86_64**) in
+[CI](.github/workflows/android-apk.yml). Tagged `v*` builds publish it to the
+[Releases page](https://github.com/kozzy-km/RForge/releases), which is also what the
+in-app updater reads.
 
 1. Download `rforge-v<version>-universal-release.apk` from Releases.
-2. Open it on your device to install (or `adb install <apk>`).
+2. Open it on your device to install, or run `adb install <apk>`.
+
+Right now the APK is 64-bit only. Running on 32-bit Android devices is being looked
+into, and [docs/ANDROID-32BIT.md](docs/ANDROID-32BIT.md) has the findings so far.
 
 ### Build from source
 
-Requires a stable Rust toolchain (1.95+) and the Android NDK/SDK:
+You need a stable Rust toolchain (1.95+) and the Android NDK and SDK:
 
 ```bash
 rustup target add aarch64-linux-android
@@ -98,48 +101,49 @@ CARGO_PROFILE_RELEASE_LTO=thin x build -p rustudio-android \
   --platform android --arch arm64 --format apk --release
 ```
 
-Full NDK/SDK setup, touch architecture and device debugging live in
-[docs/ANDROID.md](docs/ANDROID.md).
+The full NDK and SDK setup, the touch architecture and device debugging notes are
+in [docs/ANDROID.md](docs/ANDROID.md).
 
 ## Signing in
 
-Everything works signed out. To open cloud places or load private assets, tap
-the account button (top right) and choose **Sign in with your browser** — RForge
-shows a code you confirm on roblox.com — or supply a `.ROBLOSECURITY` cookie.
-Details in [docs/AUTH.md](docs/AUTH.md).
+Everything works signed out. If you want to open cloud places or load private
+assets, tap the account button in the top right and pick **Sign in with your
+browser**. RForge shows you a code to confirm on roblox.com. You can also paste a
+`.ROBLOSECURITY` cookie instead. Details in [docs/AUTH.md](docs/AUTH.md).
+
+## What is next
+
+The goal stays the same: a Studio that respects the fact that you are holding the
+device you are building for. Smaller screens, touch, and a battery that has to last.
+Ideas and bug reports are welcome on the
+[Discord](https://discord.gg/8EX6cpgsRx) or in issues.
 
 ## Credits
 
-RForge stands on the shoulders of:
+RForge stands on other people's work:
 
-- [**Rustudio-Android**](https://github.com/GoyDevv/Rustudio-Android) by GoyDevv —
-  the Android port this project forks and builds upon. Thank you.
+- [**Rustudio-Android**](https://github.com/GoyDevv/Rustudio-Android) by GoyDevv.
+  The Android port this project forks and builds on. Thank you.
 - [**rustudio**](https://github.com/rustudio-org/rustudio/) by
-  [rippelz](https://github.com/rippelz/) — the desktop original, now also heading
-  to iOS. Please check out and support that work too.
+  [rippelz](https://github.com/rippelz/). The desktop original, now heading to iOS
+  too. Go check it out and support that work.
 
-Full asset, license and vendored-crate attributions are in
+Full asset, license and vendored crate attributions are in
 [CREDITS.md](CREDITS.md) and [NOTICE.md](NOTICE.md).
 
-## Contributing
+## Roblox Terms of Use and compliance
 
-Contributions are very welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
-first — it covers the architecture, mobile/graphics rules and the test
-checklist — then say hi on the [Discord](https://discord.gg/8EX6cpgsRx).
-
-## Roblox Terms of Use & compliance
-
-RForge strictly respects Roblox's Terms of Use. It is for legitimate local
-editing, local Play testing, and authorized Roblox Cloud / Team Create
-workflows only. We do not tolerate unauthorized live-server clients, game
-ripping (`saveinstance`), or anti-cheat/DRM circumvention, and we do not
-associate with forks or contributors that break those rules.
+RForge respects Roblox's Terms of Use. It is for legitimate local editing, local
+Play testing, and authorized Roblox Cloud and Team Create workflows. Nothing else.
+We do not tolerate unauthorized live-server clients, game ripping (`saveinstance`),
+or anti-cheat and DRM circumvention, and we do not associate with forks or
+contributors that break those rules.
 
 ## Not affiliated with Roblox
 
-RForge is an independent project, not made, endorsed or supported by Roblox
+RForge is an independent project. It is not made, endorsed or supported by Roblox
 Corporation. "Roblox" and "Roblox Studio" are trademarks of Roblox Corporation.
-This repository does not redistribute Roblox Studio or its content; Studio's
+This repository does not redistribute Roblox Studio or its content. Studio's
 built-in content (fonts, textures, avatar parts, `ReflectionMetadata.xml`) is
 downloaded from Roblox's CDN on first launch and is never redistributed here.
 
@@ -147,8 +151,7 @@ downloaded from Roblox's CDN on first launch and is never redistributed here.
 
 [**GPL-3.0-or-later**](LICENSE), with a GPLv3 Section 7 linking exception for the
 optional Discord Social SDK. Like upstream Rustudio-Android, RForge is **not**
-dual-licensed under MIT: all RForge modifications, the Android port code and
+dual-licensed under MIT. All RForge modifications, the Android port code and the
 distributed builds are governed by `GPL-3.0-or-later`. [LICENSE-MIT](LICENSE-MIT)
-is retained only to satisfy the original upstream MIT notice for the pre-fork
-baseline; vendored crates in `vendor/` keep their own licenses. See
-[NOTICE.md](NOTICE.md).
+is kept only to satisfy the original upstream MIT notice for the pre-fork baseline.
+Vendored crates in `vendor/` keep their own licenses. See [NOTICE.md](NOTICE.md).

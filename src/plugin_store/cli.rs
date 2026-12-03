@@ -47,7 +47,7 @@ pub fn run(argv: &[String]) -> Option<i32> {
         } else if has("--uninstall-plugin") {
             let a = id_arg("--uninstall-plugin")?;
             store.uninstall(a)?;
-            println!("removed cloud_{a} from rustudio (your Roblox account is unchanged)");
+            println!("removed cloud_{a} from RForge (your Roblox account is unchanged)");
         } else if has("--import-studio-plugins") {
             let found = import::detect();
             match arg("--import-studio-plugins").and_then(|n| n.parse::<usize>().ok()) {

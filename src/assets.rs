@@ -1232,7 +1232,7 @@ impl MeshCache {
     /// `id`'s mesh; `colors` false: without its vertex colours when the
     /// mesh is in a Roblox format (a SpecialMesh's, scene.rs
     /// MeshAsset::vertex_colors: Studio drops them), cached apart. Decided
-    /// by the bytes, once per id: a local file only rustudio can read (OBJ)
+    /// by the bytes, once per id: a local file only RForge can read (OBJ)
     /// keeps its colours (the exception noted at MeshAsset::vertex_colors).
     pub fn get_colored(
         &mut self,
