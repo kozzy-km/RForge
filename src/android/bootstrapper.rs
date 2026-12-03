@@ -161,7 +161,7 @@ impl Bootstrapper {
                     let k = i as f32;
                     let r = mark_h * (0.60 + k * 0.26 + breath * 0.05);
                     let a = 0.085 * boot_t * (1.0 - k / 5.0);
-                    painter.circle_filled(hero, r, crate::motion::alpha(pal.accent_hero, a));
+                    painter.circle_filled(hero, r, crate::motion::fade(pal.accent_hero, a));
                 }
 
                 let inner = Rect::from_min_size(
@@ -203,7 +203,7 @@ impl Bootstrapper {
                                 .collect();
                             p.add(egui::Shape::line(
                                 pts,
-                                Stroke::new(2.0, crate::motion::alpha(pal.accent_hero, 0.55 * boot_t)),
+                                Stroke::new(2.0, crate::motion::fade(pal.accent_hero, 0.55 * boot_t)),
                             ));
                         }
 
@@ -566,7 +566,7 @@ fn paint_meter(ui: &mut egui::Ui, fraction: Option<f32>, time: f32) {
     p.rect_stroke(
         rect,
         radius,
-        Stroke::new(1.0, crate::motion::alpha(pal.border, 0.9)),
+        Stroke::new(1.0, crate::motion::fade(pal.border, 0.9)),
         egui::StrokeKind::Inside,
     );
 
@@ -590,7 +590,7 @@ fn paint_meter(ui: &mut egui::Ui, fraction: Option<f32>, time: f32) {
     p.rect_filled(fill, radius, pal.accent);
     // Gloss: a lighter band across the top half gives the fill some depth.
     let gloss = Rect::from_min_size(fill.min, Vec2::new(fill.width(), bar_h * 0.45));
-    p.rect_filled(gloss, radius, crate::motion::alpha(pal.accent_hover, 0.40));
+    p.rect_filled(gloss, radius, crate::motion::fade(pal.accent_hover, 0.40));
 
     if anim {
         // Everything below is clipped to the fill, so stripes and shimmer never
@@ -609,7 +609,7 @@ fn paint_meter(ui: &mut egui::Ui, fraction: Option<f32>, time: f32) {
             ];
             clipped.add(egui::Shape::convex_polygon(
                 pts,
-                crate::motion::alpha(Color32::WHITE, 0.10),
+                crate::motion::fade(Color32::WHITE, 0.10),
                 Stroke::NONE,
             ));
             x += spacing;
@@ -626,7 +626,7 @@ fn paint_meter(ui: &mut egui::Ui, fraction: Option<f32>, time: f32) {
                 Pos2::new(cx, rect.center().y),
                 Vec2::new(bw, bar_h),
             );
-            clipped.rect_filled(r, radius, crate::motion::alpha(Color32::WHITE, a));
+            clipped.rect_filled(r, radius, crate::motion::fade(Color32::WHITE, a));
         }
     }
 
@@ -635,7 +635,7 @@ fn paint_meter(ui: &mut egui::Ui, fraction: Option<f32>, time: f32) {
         if f > 0.001 && f < 0.999 {
             let head = Pos2::new(fill.max.x, rect.center().y);
             for (r, a) in [(bar_h * 1.6, 0.07f32), (bar_h * 1.05, 0.13)] {
-                p.circle_filled(head, r, crate::motion::alpha(pal.accent_hover, a));
+                p.circle_filled(head, r, crate::motion::fade(pal.accent_hover, a));
             }
             p.circle_filled(head, bar_h * 0.42, pal.accent_hover);
         }

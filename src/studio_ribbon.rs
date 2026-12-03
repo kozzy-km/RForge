@@ -56,7 +56,7 @@ pub fn ribbon_button(ui: &mut egui::Ui, icon: &str, label: &str, active: bool, e
     }
     // Press bloom, so a tap is visible even on a theme where `hover` is subtle.
     if press_t > 0.01 {
-        p.rect_filled(pill_r, 6.0, crate::motion::alpha(pal.accent_hero, 0.16 * press_t));
+        p.rect_filled(pill_r, 6.0, crate::motion::fade(pal.accent_hero, 0.16 * press_t));
     }
     let col = if !enabled {
         pal.text_dim

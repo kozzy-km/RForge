@@ -190,6 +190,16 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Multiply a colour's alpha, for fades.
+/// Scale a colour's opacity by `t`, preserving its hue.
+///
+/// `Color32` stores **premultiplied** alpha, so multiplying all four channels is
+/// exactly an opacity change: the unmultiplied colour underneath is untouched.
+/// That makes this the right tool both for fading something in over time and for
+/// a fixed translucent wash or glow (`fade(pal.accent_hero, 0.08)`).
+///
+/// Do not rebuild the colour with `from_rgba_unmultiplied(c.r(), ..)`: `r()`/`g()`/
+/// `b()` are already premultiplied, so that would multiply the alpha in twice and
+/// come out visibly too dark.
 pub fn fade(c: Color32, t: f32) -> Color32 {
     c.gamma_multiply(t.clamp(0.0, 1.0))
 }
@@ -217,14 +227,6 @@ pub fn chase(shown: f32, target: f32, dt: f32, tau: f32) -> f32 {
 pub fn pingpong(time: f32, speed: f32) -> f32 {
     let phase = ((time * speed).rem_euclid(2.0) - 1.0).abs();
     phase * phase * (3.0 - 2.0 * phase)
-}
-
-/// Same colour at `a` opacity, keeping RGB intact. Unlike [`fade`] (which
-/// gamma-multiplies every channel and therefore darkens), this is what you want
-/// for a translucent wash or glow over an arbitrary background.
-pub fn alpha(c: Color32, a: f32) -> Color32 {
-    let a = (c.a() as f32 * a.clamp(0.0, 1.0)).round() as u8;
-    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
 }
 
 /// Raise a rect by `px` as `t` goes 0 -> 1 (the card "lift" on hover).
@@ -428,12 +430,19 @@ mod tests {
     }
 
     #[test]
-    fn alpha_keeps_rgb_and_scales_opacity() {
-        let c = Color32::from_rgba_unmultiplied(10, 20, 30, 200);
-        let half = alpha(c, 0.5);
-        assert_eq!((half.r(), half.g(), half.b()), (10, 20, 30));
-        assert_eq!(half.a(), 100);
-        assert_eq!(alpha(c, 0.0).a(), 0);
-        assert_eq!(alpha(c, 2.0).a(), 200, "clamped, never brightens");
+    fn fade_scales_opacity_without_shifting_hue() {
+        // Color32 is premultiplied, so the check is on the *unmultiplied* colour:
+        // halving the opacity must not change the hue underneath.
+        let c = Color32::from_rgb(10, 20, 30);
+        let half = fade(c, 0.5);
+        assert_eq!(half.a(), 128);
+        let un = half.to_srgba_unmultiplied();
+        assert_eq!([un[0], un[1], un[2]], [10, 20, 30]);
+        assert_eq!(fade(c, 0.0), Color32::TRANSPARENT);
+        assert_eq!(fade(c, 1.0), c);
+        assert_eq!(fade(c, 2.0), c, "clamped, never brightens");
+        // Already-translucent colours scale from their own alpha, not from opaque.
+        let wash = fade(c, 0.5);
+        assert_eq!(fade(wash, 0.5).a(), 64);
     }
 }
