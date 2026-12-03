@@ -299,7 +299,9 @@ fn language_row(
 
 fn search_box(ui: &mut egui::Ui, value: &mut String, width: f32, pal: &theme::ThemePalette) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::hover());
-    let p = ui.painter();
+    // Clone the painter so it does not hold an immutable borrow of `ui` across
+    // the mutable `ui.put` below (the focus ring is painted after the edit).
+    let p = ui.painter().clone();
     p.rect_filled(rect, CornerRadius::same(9), pal.panel_alt);
     p.rect_stroke(
         rect,
@@ -308,7 +310,7 @@ fn search_box(ui: &mut egui::Ui, value: &mut String, width: f32, pal: &theme::Th
         egui::StrokeKind::Inside,
     );
     let ir = Rect::from_center_size(Pos2::new(rect.min.x + 18.0, rect.center().y), Vec2::splat(16.0));
-    rustudio_engine::ti::paint(p, ir, "search", pal.text_muted);
+    rustudio_engine::ti::paint(&p, ir, "search", pal.text_muted);
 
     let edit_id = ui.id().with("language_search");
     let text_rect = Rect::from_min_max(

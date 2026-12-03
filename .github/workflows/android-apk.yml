@@ -191,7 +191,10 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: thin
         run: |
           set -euo pipefail
-          x build -p rustudio-android --platform android --arch "${{ matrix.arch }}" --format apk --release
+          if ! x build -p rustudio-android --platform android --arch "${{ matrix.arch }}" --format apk --release 2>&1 | tee "/tmp/xbuild-${{ matrix.arch }}.log"; then
+            python3 tools/ci/annotate-errors.py "/tmp/xbuild-${{ matrix.arch }}.log"
+            exit 1
+          fi
           apk="target/x/release/android/rustudio-android.apk"
           test -f "$apk"
           mkdir -p dist
