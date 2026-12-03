@@ -378,7 +378,7 @@ From memory [recalled, unverified]:
 
 ---
 
-## Implementation plan for rustudio
+## Implementation plan for RForge
 
 Each phase can ship on its own and is useful alone.
 

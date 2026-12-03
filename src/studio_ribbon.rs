@@ -142,7 +142,7 @@ impl Editor {
             if mode.is_none() && resp.clicked() {
                 self.start_run(self.ui.run_type);
             }
-            let resp = top_icon(ui, "player-pause-filled", pal.text, false).on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Pause"), rustudio_core::i18n::t("not in rustudio yet")));
+            let resp = top_icon(ui, "player-pause-filled", pal.text, false).on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Pause"), rustudio_core::i18n::t("not in RForge yet")));
             self.ui_rects.insert("test.pause", resp.rect);
             let resp = top_icon(ui, "player-stop-filled", pal.danger, mode.is_some())
                 .on_hover_text(rustudio_core::i18n::t("Stop (Shift+F5)"));
@@ -329,7 +329,7 @@ impl Editor {
             let font = egui::FontId::proportional(15.0);
             ui.painter().text(plus.center(), egui::Align2::CENTER_CENTER, "+", font, pal.text_muted);
             ui.interact(plus, egui::Id::new("ribbon_tab_add"), Sense::hover())
-                .on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Custom tabs"), rustudio_core::i18n::t("not in rustudio yet")));
+                .on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Custom tabs"), rustudio_core::i18n::t("not in RForge yet")));
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
@@ -342,7 +342,7 @@ impl Editor {
                     self.game.account.open = !self.game.account.open;
                     self.game.account.adding = false;
                 }
-                top_icon(ui, "bell", pal.text, false).on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Notifications"), rustudio_core::i18n::t("not in rustudio yet")));
+                top_icon(ui, "bell", pal.text, false).on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Notifications"), rustudio_core::i18n::t("not in RForge yet")));
                 let tc = match (&self.game.doc.cloud, &self.cloud.status) {
                     (Some(o), Some((u, s))) if *u == o.universe_id => {
                         self.describe_team_create_status(*u, s)
@@ -363,6 +363,14 @@ impl Editor {
                     } else {
                         self.cloud.live_collaborators_open = true;
                     }
+                }
+                // Local-file handoff (not Roblox publishing): share the .rbxl/.rbxm
+                // file via the system share sheet, or serve it over LAN with a QR.
+                if top_icon(ui, "device-floppy", pal.text, true).on_hover_text(rustudio_core::i18n::t("Share file…")).clicked() {
+                    self.handoff.share_file(&self.game.doc);
+                }
+                if top_icon(ui, "qrcode", pal.text, true).on_hover_text(rustudio_core::i18n::t("Send to PC (QR)")).clicked() {
+                    self.handoff.send_to_pc(&self.game.doc);
                 }
                 let collab_btn = egui::Button::new(egui::RichText::new(rustudio_core::i18n::t("Collaborate")).size(12.5).color(pal.text))
                     .fill(pal.pill_bg)
@@ -689,7 +697,7 @@ impl Editor {
                 {
                     format!("{}: {}", rustudio_core::i18n::t(label), rustudio_core::i18n::t("Roblox's built-in plugin is unavailable"))
                 }
-                _ => format!("{}: {}", rustudio_core::i18n::t(label), rustudio_core::i18n::t("not in rustudio yet")),
+                _ => format!("{}: {}", rustudio_core::i18n::t(label), rustudio_core::i18n::t("not in RForge yet")),
             };
             resp.on_hover_text(tip);
         }

@@ -93,7 +93,7 @@ impl Bootstrapper {
                 studio_content::spawn_background_install_if_missing();
             } else {
                 studio_content::set_offline_error(
-                    "No internet connection detected. Connect to Wi-Fi or mobile data to download Roblox Studio's built-in assets (character rigs, player scripts, fonts, and textures) so you can use Rustudio offline later.",
+                    "No internet connection detected. Connect to Wi-Fi or mobile data to download Roblox Studio's built-in assets (character rigs, player scripts, fonts, and textures) so you can use RForge offline later.",
                 );
             }
         }
@@ -190,7 +190,7 @@ impl Bootstrapper {
                                 );
                                 ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new(t("Install the latest Rustudio release now before opening."))
+                                    RichText::new(t("Install the latest RForge release now before opening."))
                                         .size(12.0)
                                         .color(pal.text_muted),
                                 );
@@ -215,7 +215,7 @@ impl Bootstrapper {
                                 ui.add_space(10.0);
                                 let ver = snap.version.as_deref().unwrap_or("update");
                                 ui.label(
-                                    RichText::new(format!("{} {ver}…", t("Downloading Rustudio")))
+                                    RichText::new(format!("{} {ver}…", t("Downloading RForge")))
                                         .size(13.0)
                                         .color(pal.text),
                                 );
@@ -370,7 +370,7 @@ impl Bootstrapper {
                             Phase::Finalizing(_) => {
                                 draw_progress_bar(ui, Some(1.0), 0.0);
                                 ui.add_space(10.0);
-                                ui.label(RichText::new(t("Opening Rustudio…")).size(13.0).color(pal.text));
+                                ui.label(RichText::new(t("Opening RForge…")).size(13.0).color(pal.text));
                                 ui.label(
                                     RichText::new(t("All checks complete — ready for offline & online use"))
                                         .size(11.5)

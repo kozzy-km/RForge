@@ -379,7 +379,7 @@ add("From","Desde","De","De","Von","Da","От","から","부터","从")
 add("To","Hasta","Até","À","Bis","A","До","まで","까지","到")
 add("With","Con","Com","Avec","Mit","Con","С","と","와","与")
 add("Without","Sin","Sem","Sans","Ohne","Senza","Без","なし","없이","无")
-add("Welcome to Rustudio Reforge","Bienvenido a Rustudio Reforge","Bem-vindo ao Rustudio Reforge","Bienvenue dans Rustudio Reforge","Willkommen bei Rustudio Reforge","Benvenuto in Rustudio Reforge","Добро пожаловать в Rustudio Reforge","Rustudio Reforgeへようこそ","Rustudio Reforge에 오신 것을 환영합니다","欢迎使用 Rustudio Reforge")
+add("Welcome to RForge","Bienvenido a RForge","Bem-vindo ao RForge","Bienvenue dans RForge","Willkommen bei RForge","Benvenuto in RForge","Добро пожаловать в RForge","RForgeへようこそ","RForge에 오신 것을 환영합니다","欢迎使用 RForge")
 
 # ---- Additional UI vocabulary (ribbon, menus, bootstrapper, panels) ----
 from extra_entries import register

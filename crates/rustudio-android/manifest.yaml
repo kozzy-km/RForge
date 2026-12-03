@@ -36,7 +36,7 @@ android:
       # The in-app file picker (src/android/storage.rs) listing shared
       # storage (Download, Documents, …) for places and models. NativeActivity
       # gets no onActivityResult, so the system document picker (Storage
-      # Access Framework) can't hand a choice back; "Open with rustudio"
+      # Access Framework) can't hand a choice back; "Open with RForge"
       # from a Files app (the VIEW intent filter below, a content: URI copied
       # in) works without any of these. API 30+: "All files access", asked
       # for with a settings page the picker opens; API 26–29: the runtime
@@ -72,9 +72,9 @@ android:
       - name: android.hardware.sensor.gyroscope
         required: false
     application:
-      # Distinct launcher label so Reforge installs side-by-side with the
+      # Distinct launcher label so RForge installs side-by-side with the
       # original rustudio (different package ID: com.rustudioreforge.androidapp).
-      label: Rustudio Reforge
+      label: RForge
       has_code: true
       theme: "@android:style/Theme.Black.NoTitleBar.Fullscreen"
       activities:
@@ -167,10 +167,10 @@ android:
         # the DEX when the optional Discord Social SDK is compiled in, and its
         # `discord-<app id>` scheme would otherwise collide with the original
         # Rustudio when both are installed side by side (Android could route the
-        # original's OAuth callback to Reforge, whose manifest would name a class
+        # original's OAuth callback to RForge, whose manifest would name a class
         # that isn't there). The universal-apk CI job therefore injects the
         # activity, its translucent theme and its scheme ONLY when the SDK is
-        # present, so a default Reforge build declares neither and coexists
+        # present, so a default RForge build declares neither and coexists
         # cleanly with the original.
         #
         # Note: xbuild (e67b501) uses #[serde(deny_unknown_fields)] on

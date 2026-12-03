@@ -1,4 +1,4 @@
-# Developing rustudio
+# Developing RForge
 
 ## Command-line options
 

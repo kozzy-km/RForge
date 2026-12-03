@@ -14,9 +14,9 @@ use egui::{Color32, CornerRadius, FontId, RichText, Sense, Stroke, Vec2};
 
 use crate::studio_ui::theme;
 
-// Reforge's own releases (see src/update.rs FEED): the post-update changelog
+// RForge's own releases (see src/update.rs FEED): the post-update changelog
 // must read this fork's release notes, not upstream's.
-const RELEASES_FEED: &str = "https://api.github.com/repos/kozzy-km/rustudio-reforge/releases";
+const RELEASES_FEED: &str = "https://api.github.com/repos/kozzy-km/RForge/releases";
 const ANIM_DURATION_SECS: f32 = 0.22;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,12 +257,12 @@ impl ChangelogScreen {
                     ui.set_width(col_w);
                     ui.multiply_opacity(anim);
 
-                    // ---- Header: Rustudio logo + "What's New in Rustudio {version}" ----
+                    // ---- Header: Rustudio logo + "What's New in RForge {version}" ----
                     ui.vertical_centered(|ui| {
                         crate::icons::logo(ui, 44.0);
                         ui.add_space(10.0);
                         ui.label(
-                            RichText::new(format!("What's New in Rustudio {}", release.version))
+                            RichText::new(format!("What's New in RForge {}", release.version))
                                 .size(24.0)
                                 .strong()
                                 .color(pal.text),

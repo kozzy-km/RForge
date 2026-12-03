@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased — RForge
+
+The project is now **RForge** — a remodeled fork of
+[GoyDevv/Rustudio-Android](https://github.com/GoyDevv/Rustudio-Android), focused
+on a cleaner, fully multilingual Studio that feels good on a small screen.
+
+### Added
+- **Local-file handoff.** Get the current place/model **file** (`.rbxl` /
+  `.rbxm`) out of RForge without publishing to Roblox:
+  - **Share file…** opens the Android system share sheet (`ACTION_SEND`) via a
+    grantable `MediaStore.Downloads` content URI, so the file goes to any app —
+    Files, Discord, email, Quick Share, a PC-sync folder, …
+  - **Send to PC (QR)** runs a tiny LAN HTTP server that serves the file and
+    shows a QR of its URL; a computer on the same Wi-Fi scans it and downloads
+    the file straight into desktop Studio. No cloud, no cable. The QR is
+    rendered by the vendored Nayuki generator (`src/qrcodegen.rs`, MIT).
+  - Both live in the ribbon top row beside **Share**, and in the Start Page
+    card `⋯` menu for local templates.
+- **Studio light theme (new default).** A clean Roblox-Studio-style look — soft
+  white surfaces, near-black text, subtle grey borders and a restrained blue
+  accent — easy on the eyes. The previous dark navy/blue theme remains
+  selectable as **Dark**, alongside Light and Christmas.
+
+### Changed
+- **Rebranded to RForge** across all user-visible surfaces (launcher label,
+  ribbon, Settings, Start Page, crash messages, CI workflow and release
+  titles). The package ID (`com.rustudioreforge.androidapp`), crate names,
+  config folder and `RUSTUDIO_*` environment variables are unchanged so
+  in-place updates and side-by-side installs keep working.
+- All repository links now point at <https://github.com/kozzy-km/RForge>; the
+  in-app updater and post-update changelog read RForge's own releases.
+- README and docs rewritten in English with an original RForge description and
+  goal, crediting the upstream fork.
+
 ## v1.1.0 (2026-12-03)
 
 A major **Studio Overhaul, Luau Scripting, Dynamic Themes, RuANIMATOR, 3D Import/Export, Team Create Recovery, Plugin Persistence & 24/7 Discord RPC** release over `v1.0.9r4`, packaged as a single signed **Universal Release APK (`arm64-v8a` + `x86_64`)** (`versionCode 16842771`) for seamless in-place upgrades.

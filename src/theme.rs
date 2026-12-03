@@ -1,5 +1,5 @@
 //! Dynamic Studio theme engine: thread-safe, zero-allocation-per-frame `ThemePalette`,
-//! built-in Dark / Light / Christmas themes, XML custom theme import/persistence/docs,
+//! built-in Studio (default) / Dark / Light / Christmas themes, XML custom theme import/persistence/docs,
 //! egui visuals, and dock chrome styling.
 //!
 //! Backwards-compatible `pub const` dark colors remain exported for legacy callers
@@ -349,6 +349,103 @@ pub fn light_palette() -> ThemePalette {
     }
 }
 
+/// Built-in clean **Studio** light theme (`studio`): a neutral white / near-black
+/// palette modeled on Roblox Studio's light interface — soft white surfaces,
+/// comfortable near-black text, subtle neutral-gray borders, and a restrained
+/// Studio-blue accent. This is RForge's default theme.
+pub fn studio_palette() -> ThemePalette {
+    ThemePalette {
+        is_light: true,
+
+        // Core Surfaces — soft, neutral whites (no blue tint) for eye comfort.
+        canvas: rgb(0xF3, 0xF3, 0xF3),
+        bar: rgb(0xFF, 0xFF, 0xFF),
+        chrome: rgb(0xFA, 0xFA, 0xFA),
+        panel: rgb(0xFF, 0xFF, 0xFF),
+        panel_alt: rgb(0xF7, 0xF7, 0xF7),
+        card: rgb(0xFF, 0xFF, 0xFF),
+        card_hover: rgb(0xF5, 0xF5, 0xF5),
+        input_bg: rgb(0xF5, 0xF5, 0xF5),
+        pill_bg: rgb(0xF0, 0xF0, 0xF0),
+        pill_hover: rgb(0xE8, 0xE8, 0xE8),
+        popup_bg: rgb(0xFF, 0xFF, 0xFF),
+        overlay_scrim: rgba(0x1B, 0x1B, 0x1B, 0x55),
+
+        // Borders & Dividers — quiet neutral grays.
+        border: rgb(0xE2, 0xE2, 0xE2),
+        border_subtle: rgb(0xED, 0xED, 0xED),
+        border_strong: rgb(0xBD, 0xBD, 0xBD),
+        divider: rgb(0xE6, 0xE6, 0xE6),
+
+        // Text — near-black, never harsh pure black.
+        text: rgb(0x1F, 0x1F, 0x1F),
+        text_muted: rgb(0x5C, 0x5C, 0x5C),
+        text_dim: rgb(0x8A, 0x8A, 0x8A),
+        text_on_accent: rgb(0xFF, 0xFF, 0xFF),
+
+        // Accents & Semantic — Studio blue, used with moderation.
+        accent: rgb(0x00, 0xA2, 0xFF),
+        accent_hover: rgb(0x00, 0x8F, 0xE0),
+        accent_soft: rgba(0x00, 0xA2, 0xFF, 0x1A),
+        accent_secondary: rgb(0x00, 0x7A, 0xCC),
+        success: rgb(0x2E, 0x9E, 0x4F),
+        warning: rgb(0xB2, 0x6A, 0x00),
+        danger: rgb(0xD1, 0x34, 0x38),
+        info: rgb(0x00, 0x78, 0xD4),
+
+        // Selection & Tabs
+        selection: rgb(0xE5, 0xF3, 0xFF),
+        selection_text: rgb(0x0B, 0x3D, 0x66),
+        tab_active: rgb(0xFF, 0xFF, 0xFF),
+        tab_inactive: rgb(0xF0, 0xF0, 0xF0),
+        tab_hover: rgb(0xE8, 0xE8, 0xE8),
+        hover: rgb(0xEF, 0xEF, 0xEF),
+
+        // Scrollbars & Controls
+        scrollbar_bg: rgb(0xF5, 0xF5, 0xF5),
+        scrollbar_thumb: rgb(0xC8, 0xC8, 0xC8),
+        checkbox_bg: rgb(0xF5, 0xF5, 0xF5),
+        slider_track: rgb(0xE0, 0xE0, 0xE0),
+        slider_fill: rgb(0x00, 0xA2, 0xFF),
+
+        // Specialized Panels
+        start_sidebar: rgb(0xFA, 0xFA, 0xFA),
+        start_canvas: rgb(0xF3, 0xF3, 0xF3),
+        start_card: rgb(0xFF, 0xFF, 0xFF),
+        start_card_hover: rgb(0xF5, 0xF5, 0xF5),
+
+        explorer_row_alt: rgb(0xFA, 0xFA, 0xFA),
+        explorer_selected: rgb(0xE5, 0xF3, 0xFF),
+
+        output_info: rgb(0x00, 0x78, 0xD4),
+        output_warn: rgb(0xB2, 0x6A, 0x00),
+        output_error: rgb(0xD1, 0x34, 0x38),
+        output_print: rgb(0x1F, 0x1F, 0x1F),
+
+        anim_bg: rgb(0xFA, 0xFA, 0xFA),
+        anim_header: rgb(0xF0, 0xF0, 0xF0),
+        anim_track_even: rgb(0xFF, 0xFF, 0xFF),
+        anim_track_odd: rgb(0xF7, 0xF7, 0xF7),
+        anim_playhead: rgb(0x00, 0xA2, 0xFF),
+        anim_keyframe: rgb(0x00, 0x78, 0xD4),
+        anim_keyframe_selected: rgb(0xB2, 0x6A, 0x00),
+        anim_accent: rgb(0x00, 0xA2, 0xFF),
+        anim_event: rgb(0x7C, 0x3A, 0xED),
+
+        script_bg: rgb(0xFF, 0xFF, 0xFF),
+        script_gutter: rgb(0xF5, 0xF5, 0xF5),
+        script_line_highlight: rgba(0xE5, 0xF3, 0xFF, 0xA0),
+
+        status_bar: rgb(0xFA, 0xFA, 0xFA),
+        status_playing: rgb(0x2E, 0x9E, 0x4F),
+
+        joystick_bg: rgb(0xF5, 0xF5, 0xF5),
+        joystick_ring: rgb(0x5C, 0x5C, 0x5C),
+        joystick_knob: rgb(0x8A, 0x8A, 0x8A),
+        joystick_accent: rgb(0x00, 0xA2, 0xFF),
+    }
+}
+
 /// Built-in cozy, refined winter pine-night Christmas theme (`christmas`).
 pub fn christmas_palette() -> ThemePalette {
     ThemePalette {
@@ -485,8 +582,8 @@ fn state() -> &'static RwLock<ThemeState> {
     static STATE: OnceLock<RwLock<ThemeState>> = OnceLock::new();
     STATE.get_or_init(|| {
         RwLock::new(ThemeState {
-            active_id: "dark".to_string(),
-            palette: dark_palette(),
+            active_id: "studio".to_string(),
+            palette: studio_palette(),
             imported: Vec::new(),
             loaded_dir: false,
         })
@@ -503,7 +600,7 @@ pub fn is_light() -> bool {
     state().read().unwrap().palette.is_light
 }
 
-/// Returns the active theme identifier (`"dark"`, `"light"`, `"christmas"`, or imported theme ID).
+/// Returns the active theme identifier (`"studio"`, `"dark"`, `"light"`, `"christmas"`, or imported theme ID).
 pub fn active_id() -> String {
     state().read().unwrap().active_id.clone()
 }
@@ -515,7 +612,9 @@ pub fn generation() -> u64 {
 
 fn palette_for_id(id: &str, imported: &[CustomTheme]) -> Option<(String, ThemePalette)> {
     let norm = id.trim();
-    if norm.eq_ignore_ascii_case("dark") {
+    if norm.eq_ignore_ascii_case("studio") {
+        Some(("studio".to_string(), studio_palette()))
+    } else if norm.eq_ignore_ascii_case("dark") {
         Some(("dark".to_string(), dark_palette()))
     } else if norm.eq_ignore_ascii_case("light") {
         Some(("light".to_string(), light_palette()))
@@ -568,7 +667,7 @@ pub fn init_from_settings() {
     }
     let saved = rustudio_core::rustudio_settings::active_theme();
     if !set_active_internal(&saved, false) {
-        let _ = set_active_internal("dark", false);
+        let _ = set_active_internal("studio", false);
     }
 }
 
@@ -1032,7 +1131,7 @@ fn slugify_theme_id(name: &str) -> String {
     } else {
         trimmed
     };
-    if matches!(base.as_str(), "dark" | "light" | "christmas") {
+    if matches!(base.as_str(), "studio" | "dark" | "light" | "christmas") {
         format!("custom-{base}")
     } else {
         base
@@ -1351,7 +1450,7 @@ pub fn delete_imported_theme(id: &str) -> Result<(), String> {
     let was_active = active_id().eq_ignore_ascii_case(id);
     reload_imported_themes();
     if was_active {
-        let _ = set_active("dark");
+        let _ = set_active("studio");
     }
     Ok(())
 }
@@ -1384,15 +1483,24 @@ mod tests {
         let dark = dark_palette();
         let light = light_palette();
         let xmas = christmas_palette();
+        let studio = studio_palette();
 
         assert!(!dark.is_light);
         assert!(light.is_light);
         assert!(!xmas.is_light);
+        assert!(studio.is_light);
 
         // Distinct canvases and accents
         assert_ne!(dark.canvas, light.canvas);
         assert_ne!(dark.canvas, xmas.canvas);
         assert_ne!(dark.accent, xmas.accent);
+        // Studio is a neutral light theme, distinct from the blue-tinted Light.
+        assert_ne!(studio.canvas, light.canvas);
+        assert_ne!(studio.accent, light.accent);
+        assert!(
+            (luminance(studio.panel) - luminance(studio.text)).abs() > 0.5,
+            "Studio theme text/panel contrast too low"
+        );
 
         // Strong luminance contrast between text and panel in all three built-in palettes
         assert!(

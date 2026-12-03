@@ -29,6 +29,10 @@ pub mod toolbox;
 pub mod ui_pointer;
 pub mod changelog_screen;
 pub mod language_picker;
+pub mod handoff;
+/// Vendored Nayuki QR Code generator (MIT, no dependencies) — see src/qrcodegen.rs
+/// header and NOTICE.md. Used by the "Send to PC" handoff QR.
+mod qrcodegen;
 pub mod update;
 pub mod account_ui;
 pub mod char_builder;
@@ -1471,7 +1475,7 @@ pub fn run() -> eframe::Result<()> {
         height: 64,
     };
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("rustudio")
+        .with_title("RForge")
         .with_app_id("rustudio")
         .with_inner_size(size)
         .with_icon(icon);
