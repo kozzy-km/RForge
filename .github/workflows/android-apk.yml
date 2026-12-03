@@ -105,13 +105,23 @@ jobs:
         env:
           CARGO_PROFILE_TEST_DEBUG: 0
           CARGO_INCREMENTAL: 0
-        run: cargo test --locked --lib luau_intellisense
+        run: |
+          set -o pipefail
+          if ! cargo test --locked --lib luau_intellisense 2>&1 | tee /tmp/cargo-luau.log; then
+            python3 tools/ci/annotate-errors.py /tmp/cargo-luau.log
+            exit 1
+          fi
 
       - name: Studio import unit tests
         env:
           CARGO_PROFILE_TEST_DEBUG: 0
           CARGO_INCREMENTAL: 0
-        run: cargo test --locked --lib import_studio
+        run: |
+          set -o pipefail
+          if ! cargo test --locked --lib import_studio 2>&1 | tee /tmp/cargo-import.log; then
+            python3 tools/ci/annotate-errors.py /tmp/cargo-import.log
+            exit 1
+          fi
 
   build-arch:
     name: Build Native Lib (${{ matrix.arch }})

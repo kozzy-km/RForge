@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Turn a captured cargo log into GitHub Actions error annotations + a step
+summary, so failures are readable via the check-runs API even when raw log
+download is unavailable. Usage: annotate-errors.py <logfile> [tail_lines].
+"""
+import os
+import re
+import sys
+
+
+def esc(s: str) -> str:
+    return s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def main() -> int:
+    path = sys.argv[1]
+    tail = int(sys.argv[2]) if len(sys.argv) > 2 else 160
+    with open(path, "r", errors="replace") as f:
+        lines = f.read().splitlines()
+
+    # Prefer explicit error / panic / assertion lines with a little context.
+    idxs = [
+        i
+        for i, ln in enumerate(lines)
+        if re.search(r"error\[|error:|panicked|assertion|FAILED|test result: FAILED|cannot find|mismatched types|expected .*found", ln)
+    ]
+    chosen: list[str] = []
+    if idxs:
+        keep: set[int] = set()
+        for i in idxs:
+            for j in range(max(0, i - 1), min(len(lines), i + 6)):
+                keep.add(j)
+        chosen = [lines[j] for j in sorted(keep)]
+    if not chosen:
+        chosen = lines[-tail:]
+
+    for ln in chosen:
+        print(f"::error::{esc(ln)}")
+
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as f:
+            f.write("\n### Cargo failure detail\n\n```\n")
+            f.write("\n".join(lines[-tail:]))
+            f.write("\n```\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
