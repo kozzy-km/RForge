@@ -47,6 +47,7 @@ pub mod memory;
 pub mod orientation;
 pub mod perf_hint;
 pub mod sensors;
+pub mod share;
 pub mod storage;
 pub mod system_bars;
 pub mod text_bar;

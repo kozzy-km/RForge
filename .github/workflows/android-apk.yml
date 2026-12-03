@@ -1,4 +1,4 @@
-name: Rustudio Reforge — Android APK
+name: RForge — Android APK
 
 on:
   push:
@@ -511,7 +511,7 @@ jobs:
           PY
           AAPT2="$ANDROID_HOME/build-tools/33.0.2/aapt2"
           MANIFEST_DUMP=$("$AAPT2" dump xmltree "dist/rforge-v${{ steps.pack.outputs.version }}-universal-release.apk" --file AndroidManifest.xml)
-          # Reforge's own package ID + launcher activity must be present (this is
+          # RForge's own package ID + launcher activity must be present (this is
           # what lets it install side by side with the original Rustudio).
           for needle in \
             "com.rustudioreforge.androidapp" \
@@ -537,7 +537,7 @@ jobs:
             echo "VERIFIED AndroidManifest.xml package ID, SAF DocumentsProvider, and Discord OAuth2 entries"
           else
             # Without the SDK the Discord callback activity/scheme MUST be absent,
-            # so the original Rustudio's OAuth callback can never route to Reforge.
+            # so the original Rustudio's OAuth callback can never route to RForge.
             for needle in \
               "com.discord.socialsdk.AuthenticationActivity" \
               "discord-1576945794349662238"; do
@@ -588,5 +588,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" "$SUMS" --clobber
           else
-            gh release create "$TAG" "$APK" "$SUMS" --title "Rustudio Reforge $TAG" --generate-notes
+            gh release create "$TAG" "$APK" "$SUMS" --title "RForge $TAG" --generate-notes
           fi

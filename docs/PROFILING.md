@@ -1,4 +1,4 @@
-# Profiling rustudio (for agents)
+# Profiling RForge (for agents)
 
 Captures are files; you read them with the CLI. The MicroProfiler window
 (View > MicroProfiler, Ctrl+F6; Ctrl+F6 in the standalone player)

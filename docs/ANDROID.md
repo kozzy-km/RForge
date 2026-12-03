@@ -33,14 +33,13 @@ Targets:
 
 ## Building
 
-CI (`.github/workflows/android.yml`) builds four APKs on every push / PR
-that touches Rust sources — arm64 and x64, debug and release — and uploads
-them as artifacts (`rustudio-<arch>-<profile>.apk`). A `v*` tag builds the
-two release APKs and adds them to the tag's GitHub release beside the
-desktop downloads (`rustudio-android-arm64-v8a.apk`,
-`rustudio-android-x86_64.apk`, `SHA256SUMS-android`); the editor's update
-notice (src/update.rs) stays off on Android, where the system installs
-APKs. Locally:
+CI (`.github/workflows/android-apk.yml`) runs the core unit tests and builds
+a release APK for each architecture (arm64-v8a and x86_64) on every push / PR,
+then merges them into a single signed **universal** release APK
+(`rforge-v<version>-universal-release.apk`, with `SHA256SUMS-android.txt`).
+A `v*` tag publishes that universal APK to the tag's GitHub release. The
+editor's in-app updater reads RForge's own releases; on Android the system
+installer applies the APK. Locally:
 
 ```sh
 # once
@@ -129,19 +128,19 @@ xbuild quirks worth knowing (commit e67b501):
 | Lifecycle | — | eframe's wgpu backend drops the window + surface in `suspended()` and recreates them in `resumed()`; a rotation is a resize and reconfigures the swapchain |
 | Folders (`crates/rustudio-core/src/paths.rs`) | `~/.local/share`, `~/.config`, `~/.local/state`, `~/.cache`, `~/Pictures` | `getExternalFilesDir()` for data (Studio content, places), `getFilesDir()/config`, `/state`, `getCacheDir()`, `<external>/Pictures` (`src/android/mod.rs`); `HOME` and the `XDG_*` variables are set to the same so `dirs` (rustudio-account) agrees |
 | `api-dump.json` | next to the executable / app bundle / source tree | APK `assets/`, unpacked to `files/resources/` at first start (`src/android/assets.rs`) |
-| File dialogs | rfd (async, on a worker thread) | rustudio's own picker (`src/android/storage.rs`) over the app folder and, once the storage permission is granted from the picker's own button, shared storage (Download, Documents, …); "Open with rustudio" from file managers through the VIEW intent (`content:` URIs copied in via ContentResolver) |
+| File dialogs | rfd (async, on a worker thread) | rustudio's own picker (`src/android/storage.rs`) over the app folder and, once the storage permission is granted from the picker's own button, shared storage (Download, Documents, …); "Open with RForge" from file managers through the VIEW intent (`content:` URIs copied in via ContentResolver) |
 | Input | mouse + keyboard | fingers through `crates/rustudio-engine/src/touch_input.rs` (below); hardware mice / keyboards work as on a desktop |
 | Clipboard | egui-winit (arboard) | egui's copies mirrored to `ClipboardManager` after each frame, pastes read from it (`src/android/clipboard.rs`) |
 | Browser links (`platform::open_url`) | `ctx.open_url` (webbrowser) | `ACTION_VIEW` Intent from the activity (`jni::open_url`); eframe's `links` feature isn't built for Android |
 | System bars | — | hidden (immersive mode): the navigation bar — Back / Home / Recents or the gesture pill, the right edge in landscape — and the status bar; a swipe from the edge shows them for a moment, translucent over the editor, and they go again by themselves (`src/android/system_bars.rs`: API 30+ `WindowInsetsController.hide(systemBars)` with transient-by-swipe, before that the sticky immersive view flags; asked at start and again on focus regained / keyboard down, on the Java main thread). `RUSTUDIO_SYSTEM_BARS=1` keeps them. The camera hole's side stays letterboxed in landscape (the cutout mode isn't changed: the chrome doesn't pad by the cutout inset yet) |
 | Back button | — | closes what is open on top (Escape); in Play opens / closes the Roblox menu (Escape's job, as Back does in Roblox's app; its Leave ends the session, as the Stop button at the game's top right does); otherwise `moveTaskToBack` — the activity isn't destroyed (`src/android/lifecycle.rs`) |
-| Roblox menu and chat in Play | Esc and `/` | the top bar over the game view is upstream's Luau one (`players_chat_ui.luau`: `CoreGui.TopBarApp`, the Roblox button and the unibar pill with the menu and chat buttons, drawn as GUI and so hit by fingers like any button; the chat button opens the chat window with its box, the keyboard comes up for the box) when the CoreScripts are off, and Roblox's own TopBarApp / Chrome unibar when they run (Settings > rustudio > Play > CoreScripts). `SetCore("TopbarEnabled", false)` hides it; `GuiService.TopbarInset` is the bar's free area either way (`World::topbar_inset`, upstream's) |
+| Roblox menu and chat in Play | Esc and `/` | the top bar over the game view is upstream's Luau one (`players_chat_ui.luau`: `CoreGui.TopBarApp`, the Roblox button and the unibar pill with the menu and chat buttons, drawn as GUI and so hit by fingers like any button; the chat button opens the chat window with its box, the keyboard comes up for the box) when the CoreScripts are off, and Roblox's own TopBarApp / Chrome unibar when they run (Settings > RForge > Play > CoreScripts). `SetCore("TopbarEnabled", false)` hides it; `GuiService.TopbarInset` is the bar's free area either way (`World::topbar_inset`, upstream's) |
 | Activity destroyed | — | `onDestroy` hook: close request, then `process::exit(0)`; `android_main` always leaves the process when the loop ends (`lifecycle.rs`): status 0 for a close, 2 for an eframe error, 101 for a panic (named in logcat with its crash report) |
-| "Open with rustudio" while it runs | Finder's hand-over (`macos::take_opened`) | a second instance of the activity per VIEW intent (`launchMode` `standard`), caught at the library's entry point: its file is copied in and queued for the editor's next frame, the editor's task comes to the front, the new activity finishes unseen (`src/android/intent.rs`). A place the last start died within 20 s of opening by itself isn't opened again by itself (`state/opening`, `storage.rs`) |
+| "Open with RForge" while it runs | Finder's hand-over (`macos::take_opened`) | a second instance of the activity per VIEW intent (`launchMode` `standard`), caught at the library's entry point: its file is copied in and queued for the editor's next frame, the editor's task comes to the front, the new activity finishes unseen (`src/android/intent.rs`). A place the last start died within 20 s of opening by itself isn't opened again by itself (`state/opening`, `storage.rs`) |
 | UI zoom | 1.0 of the display's scale | first run: the zoom that fits ~1100 points across (0.8 … 1.6 of the density), then View > Zoom In / Out as saved |
 | A played game | the dock's 3D view, at the UI zoom (View > Play Fills the Screen off) | View > Play Fills the Screen on: the game alone over the window at zoom 1 (a point is a dp, Roblox's unit on Android) until it ends (`RUSTUDIO_PLAY_FULL`; "The game's canvas" below) |
 | GPU driver | the system's | the device's Vulkan driver, or on Snapdragon phones the Turnip (Mesa) driver shipped in the APK, swapped in before wgpu starts (`src/android/turnip.rs`; "Turnip driver" below) — on an Adreno 6xx with its bandwidth compression (UBWC) off, which restarted a Snapdragon 865 phone outright ("UBWC and the whole-device restarts" below); OpenGL ES as the fallback either way |
-| Graphics quality (File > Studio Settings > rustudio > Performance) | Manual at the full profile, 100% 3D resolution; Automatic from level 5 | weak-GPU mode (`gpu_caps.rs`: every Android device): Automatic from level 1 — no shadows, SSAO, clouds, bloom, DoF, probe or grass until the frame times allow — and 75% 3D resolution (`rustudio_settings::choice_default`); "Frame time on a phone" below. View > GPU Driver names the adapter and holds the Mesa driver switch |
+| Graphics quality (File > Studio Settings > RForge > Performance) | Manual at the full profile, 100% 3D resolution; Automatic from level 5 | weak-GPU mode (`gpu_caps.rs`: every Android device): Automatic from level 1 — no shadows, SSAO, clouds, bloom, DoF, probe or grass until the frame times allow — and 75% 3D resolution (`rustudio_settings::choice_default`); "Frame time on a phone" below. View > GPU Driver names the adapter and holds the Mesa driver switch |
 | Logging | stderr | logcat tag `rustudio` (`log` → android_logger), stdout/stderr forwarded by android-activity |
 | Crash reports | `~/.cache/rustudio/crash/` | `Android/data/com.rustudioreforge.androidapp/files/crash/<timestamp>-<pid>.txt` on the shared volume (`adb pull`, or a PC over USB; the private cache folder needed root). Same `crates/rustudio-core/src/crash.rs`: panic hook + signal handlers chain to debuggerd; the next start names the report in Output and logcat (`rustudio crashed last time: panic in thread … at file:line — message`). A report ends with the last 24 notes (`crash::note`): the GPU errors wgpu reported, a lost device, so it says what led up to it |
 | GPU device lost, GPU out of memory | wgpu's default: a panic | The device gets an uncaptured-error handler and a device-lost callback (`android/mod.rs install_gpu_error_handler`): errors go to logcat and the report notes, the frame goes on. The vendored egui-wgpu (upstream's `renderer.rs` `upload_failed`, since 0.3.3-alpha.2) skips a frame whose index/vertex upload the device refuses instead of panicking (`renderer.rs:984 Failed to create staging buffer for index data` — what a reset Adreno driver looked like). A lost device, or out-of-memory errors every frame for 5 s, ends the run in order (`gpu_watch`): the open place is written to `Android/data/com.rustudioreforge.androidapp/files/recovery/<name>-<stamp>.rbxl`, a report says so for the next start, and the activity is relaunched (`jni::relaunch`) |
@@ -556,7 +555,7 @@ lite shader, a motion scale with EASU + RCAS, frame reuse, a frame-rate
 cap, a perf log — was dropped when the port was rebased onto
 0.3.3-alpha.2, which brought its own: `crates/rustudio-render/src/quality.rs`,
 `gpu_caps.rs`, `gpu_timing.rs`, the Performance page of File > Studio
-Settings > rustudio, and the MicroProfiler). What a phone gets from it:
+Settings > RForge, and the MicroProfiler). What a phone gets from it:
 
 - **Weak-GPU mode on every Android device** (`gpu_caps.rs` `weak_reason`:
   software adapters, OpenGL and old Intel graphics on a computer; a
@@ -746,7 +745,7 @@ immersive mode).
   LockCenter grab fell back to Confined and sent a cursor position every
   frame, which winit rejected with a warning logged each time.
 - The release APK is built with thin LTO (`CARGO_PROFILE_RELEASE_LTO` in
-  android.yml; the workspace profile is unchanged for desktops).
+  android-apk.yml; the workspace profile is unchanged for desktops).
 
 What the port's own renderer had and upstream's hasn't yet, in case a
 device run asks for it back on top of `quality.rs`: a lower render scale
@@ -845,7 +844,7 @@ is the driver the emulators on Android reach for because its submit and
 present paths don't.
 
 **Where the files come from.** The pinned downloads (SHA-256 checked by
-the script; `android.yml`'s `TURNIP_ZIP_URL` / `ADRENOTOOLS_ZIP_URL` /
+the script; `android-apk.yml`'s `TURNIP_ZIP_URL` / `ADRENOTOOLS_ZIP_URL` /
 `PANVK_ZIP_URL` and the manual run's `turnip_zip` / `adrenotools_zip` /
 `panvk_zip` inputs name the same three):
 
@@ -1374,7 +1373,7 @@ also echoed to logcat at the next start.
   `onActivityResult`, so the system document picker can't hand a choice
   back; the in-app picker lists the app's own folder without any
   permission and offers a button for shared storage (All files access on
-  API 30+, the runtime permission below). "Open with rustudio" from a
+  API 30+, the runtime permission below). "Open with RForge" from a
   Files app needs nothing.
 - **Panels didn't scroll, no camera on touch.** `crates/rustudio-engine/src/touch_input.rs`.
 - **Start Page lists wouldn't scroll / taps misfired.** The finger layer
@@ -1500,7 +1499,7 @@ also echoed to logcat at the next start.
   where a PC can read it — `Android/data/com.rustudioreforge.androidapp/files/
   crash/<timestamp>-<pid>.txt` (`crash::dir`), not the private cache
   folder — and the next start names it in Output and logcat
-  (`rustudio crashed last time: panic in thread 'main' at
+  (`RForge crashed last time: panic in thread 'main' at
   src/x.rs:123 — message`). To report one: `adb logcat -d -s rustudio
   RustPanic RustStdoutStderr` right after (the panic line and the
   report's path at error level), or relaunch and copy the Output line,

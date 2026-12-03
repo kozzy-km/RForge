@@ -29,6 +29,10 @@ pub mod toolbox;
 pub mod ui_pointer;
 pub mod changelog_screen;
 pub mod language_picker;
+pub mod handoff;
+/// Vendored Nayuki QR Code generator (MIT, no dependencies) — see src/qrcodegen.rs
+/// header and NOTICE.md. Used by the "Send to PC" handoff QR.
+mod qrcodegen;
 pub mod update;
 pub mod account_ui;
 pub mod char_builder;

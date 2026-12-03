@@ -278,6 +278,10 @@ enum Do {
     Account,
     Settings,
     Copy(String),
+    /// Open a local place/model file and share it via the system share sheet.
+    ShareFile(PathBuf),
+    /// Open a local place/model file and serve it over LAN with a QR.
+    SendFileToPc(PathBuf),
 }
 
 const MIN_CARD_W: f32 = 162.0;
@@ -856,6 +860,14 @@ impl Editor {
                 Do::Account => self.game.account.open = true,
                 Do::Settings => self.ui.studio_settings.open_at("rustudio", false),
                 Do::Copy(s) => ctx.copy_text(s),
+                Do::ShareFile(p) => {
+                    self.open_path(p);
+                    self.handoff.share_file(&self.game.doc);
+                }
+                Do::SendFileToPc(p) => {
+                    self.open_path(p);
+                    self.handoff.send_to_pc(&self.game.doc);
+                }
             }
         }
         if self.start.busy() || self.cloud.busy() || self.game.account.busy() {
@@ -1612,6 +1624,15 @@ impl Editor {
                 }
                 if ui.button("Copy original path").on_hover_text(c.source.display().to_string()).clicked() {
                     todo.push(Do::Copy(c.source.display().to_string()));
+                    ui.close();
+                }
+                ui.separator();
+                if ui.button(rustudio_core::i18n::t("Share file…")).clicked() {
+                    todo.push(Do::ShareFile(c.file.clone()));
+                    ui.close();
+                }
+                if ui.button(rustudio_core::i18n::t("Send to PC (QR)")).clicked() {
+                    todo.push(Do::SendFileToPc(c.file.clone()));
                     ui.close();
                 }
             }

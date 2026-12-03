@@ -407,6 +407,9 @@ pub struct Editor {
     /// Per-place background auto-save and crash-recovery prompt state.
     pub autosave: crate::autosave::AutoSaveState,
     pub import_3d_settings: crate::import_studio::Import3DSettings,
+    /// Local-file handoff (src/handoff.rs): share the .rbxl/.rbxm file via the
+    /// system share sheet, or serve it over LAN with a QR for a PC to fetch.
+    pub handoff: crate::handoff::Handoff,
 }
 
 #[derive(Debug, Clone)]
@@ -673,6 +676,7 @@ impl RustudioApp {
             configs_window_open: false,
             autosave: crate::autosave::AutoSaveState::new(),
             import_3d_settings: crate::import_studio::Import3DSettings::default(),
+            handoff: crate::handoff::Handoff::default(),
         };
         ed.info(format!(
             "RForge {} ready. Reflection database has {} classes.",
@@ -5808,6 +5812,7 @@ impl RustudioApp {
             ed.file_sync_popover_ui(&ctx);
             ed.graphics_settings_ui(&ctx);
             ed.studio_settings_ui(&ctx);
+            ed.handoff.ui(&ctx);
             ed.mcp_tick(&ctx);
             if ed.harness.run.screenshot.is_some() {
                 ed.harness_tick(&ctx);
@@ -6568,6 +6573,7 @@ impl RustudioApp {
         ed.plugins_ui(&ctx);
         ed.graphics_settings_ui(&ctx);
         ed.studio_settings_ui(&ctx);
+        ed.handoff.ui(&ctx);
         ed.user_screenshot_tick(&ctx);
         rustudio_engine::runtime::domains::assets_cloud::capture::frame_tick(&ctx, ed.game.viewport_rect);
         ed.confirm_ui(&ctx);

@@ -2043,7 +2043,7 @@ brought up these gaps:
 Tests: `signal_typeof`, `script_library_gaps`, `player_gui_scripts_run`,
 `ltypes_float_curve_key`.
 
-### Still only in rustudio's Output
+### Still only in RForge's Output
 
 | Line | Why |
 |---|---|

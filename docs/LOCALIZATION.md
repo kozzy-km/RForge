@@ -1,6 +1,6 @@
 # Localization (i18n)
 
-Rustudio Reforge ships a small, fast localization layer that applies a single
+RForge ships a small, fast localization layer that applies a single
 chosen language across the **whole** app — the first-launch picker, the
 Bootstrapper, the Start Page, the Studio ribbon and menus, the docked and
 floating panels, the player chrome and the settings dialog.
@@ -48,7 +48,7 @@ floating panels, the player chrome and the settings dialog.
   immediately so the choice survives an Android process death.
 - On later launches a language is already saved, so the picker stays hidden.
   `i18n::load_from_settings()` applies the saved language at startup.
-- The choice is changeable any time in **Settings → rustudio → Interface →
+- The choice is changeable any time in **Settings → RForge → Interface →
   Language** (the `language` option in `rustudio_settings::OPTS`). Selecting a
   language there calls `i18n::set_and_persist` and the whole UI re-renders in
   the new language on the next frame.
@@ -85,7 +85,7 @@ so internal keys (action ids, rect keys, panel ids) stay stable in English:
   Minimize/Dock/Close title-bar buttons (`mobile_windows.rs`).
 - Bootstrapper: `src/android/bootstrapper.rs`.
 - Settings: `studio_settings.rs` option labels/descriptions, category headers
-  and page names — both the rustudio options (`OPTS`) and the Roblox Studio
+  and page names — both the RForge options (`OPTS`) and the Roblox Studio
   settings (`DEFS`, rendered through `paint_clipped_label`/`paint_category`).
 
 ### What stays in English

@@ -251,7 +251,7 @@ extern "C" fn on_signal(sig: libc::c_int, info: *mut libc::siginfo_t, ctx: *mut 
                     let w = |b: &[u8]| {
                         libc::write(fd, b.as_ptr().cast(), b.len());
                     };
-                    w(b"rustudio crashed: fatal signal ");
+                    w(b"RForge crashed: fatal signal ");
                     w(sig_name(sig));
                     w(b"\n\n");
                     // On Android the backtrace is debuggerd's: the handler
@@ -331,7 +331,7 @@ pub fn unseen_reports() -> Vec<String> {
         // The first line after the header that says what happened.
         let what = text
             .lines()
-            .find(|l| l.starts_with("panic in thread") || l.starts_with("rustudio crashed: fatal"))
+            .find(|l| l.starts_with("panic in thread") || l.starts_with("RForge crashed: fatal") || l.starts_with("rustudio crashed: fatal"))
             .unwrap_or("crash")
             .to_string();
         let msg = text
@@ -341,7 +341,7 @@ pub fn unseen_reports() -> Vec<String> {
             .map(|m| format!(" — {m}"))
             .unwrap_or_default();
         lines.push(format!(
-            "rustudio crashed last time: {what}{msg}. Report: {}",
+            "RForge crashed last time: {what}{msg}. Report: {}",
             p.display()
         ));
         if let Some(n) = p.file_name().and_then(|n| n.to_str()) {

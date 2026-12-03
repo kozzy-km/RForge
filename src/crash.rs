@@ -910,7 +910,7 @@ pub fn unseen_reports() -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(report) = load_pending_crash() {
         lines.push(format!(
-            "rustudio crashed last time ({}): {}. Report: {}",
+            "RForge crashed last time ({}): {}. Report: {}",
             report.title,
             report.summary,
             report.source_path.display()

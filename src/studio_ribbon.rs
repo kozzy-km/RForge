@@ -364,6 +364,14 @@ impl Editor {
                         self.cloud.live_collaborators_open = true;
                     }
                 }
+                // Local-file handoff (not Roblox publishing): share the .rbxl/.rbxm
+                // file via the system share sheet, or serve it over LAN with a QR.
+                if top_icon(ui, "device-floppy", pal.text, true).on_hover_text(rustudio_core::i18n::t("Share file…")).clicked() {
+                    self.handoff.share_file(&self.game.doc);
+                }
+                if top_icon(ui, "qrcode", pal.text, true).on_hover_text(rustudio_core::i18n::t("Send to PC (QR)")).clicked() {
+                    self.handoff.send_to_pc(&self.game.doc);
+                }
                 let collab_btn = egui::Button::new(egui::RichText::new(rustudio_core::i18n::t("Collaborate")).size(12.5).color(pal.text))
                     .fill(pal.pill_bg)
                     .stroke(egui::Stroke::new(1.0, pal.border))

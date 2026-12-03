@@ -47,6 +47,12 @@ With the person's own Roblox session (`docs/AUTH.md`; signed in only), the same 
 |---|---|---|
 | [Tabler Icons](https://tabler.io/icons) 3.50.0 (`app/assets/tabler/`: `tabler-icons.ttf`, `tabler-icons-filled.ttf`, the name → code point lists made from its CSS, and its `LICENSE`), © 2020-2026 Paweł Kuna | MIT | every ribbon, menu, top-row and class icon (src/ti.rs, src/class_icons.rs); no Roblox icon is copied |
 
+## Vendored source files
+
+| What | Licence | Used for |
+|---|---|---|
+| [QR Code generator](https://github.com/nayuki/QR-Code-generator) v1.8.0 (`src/qrcodegen.rs`), © Project Nayuki | MIT | the "Send to PC" QR in the local-file handoff (`src/handoff.rs`); single-file, no dependencies, MIT notice kept in the file header |
+
 ## Vendored and patched crates
 
 Under `vendor/`, each with its upstream licence file and a note of what rustudio changed and why:

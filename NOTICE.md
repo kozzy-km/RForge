@@ -37,6 +37,15 @@ Vendored crates in `vendor/` retain their own licenses (see each crate and
 build time, is under its own proprietary terms and is covered by the GPLv3
 Section 7 linking exception noted in the upstream README.
 
+## Vendored components
+
+- **QR Code generator (Rust)** — `src/qrcodegen.rs`, vendored from
+  [nayuki/QR-Code-generator](https://github.com/nayuki/QR-Code-generator) v1.8.0.
+  Copyright (c) Project Nayuki, MIT License. The full MIT permission notice is
+  retained in the file header. Used by the local-file handoff
+  (`src/handoff.rs`) to render the "Send to PC" QR code. It is a single-file,
+  dependency-free generator and is not a `vendor/` crate.
+
 ## Trademark disclaimer
 
 RForge is an independent project and is not made, endorsed, or
