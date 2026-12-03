@@ -29,6 +29,7 @@ pub mod toolbox;
 pub mod ui_pointer;
 pub mod changelog_screen;
 pub mod language_picker;
+pub mod welcome;
 pub mod handoff;
 pub mod motion;
 /// Vendored Nayuki QR Code generator (MIT, no dependencies) — see src/qrcodegen.rs

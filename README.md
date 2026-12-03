@@ -42,6 +42,12 @@ Upstream already did the hard part. RForge is about the everyday stuff.
   right now. If you want light instead, **Studio** is one tap away, and there is
   also Dark, Light, a seasonal Christmas theme, and your own imported XML themes.
   All of it in **Settings → Themes**.
+- **It sets itself up with you.** The first time you open it, after the assets
+  finish downloading, a welcome window walks you through three things: the theme,
+  the interface size for your screen, and the on-screen mouse and touchpad. Each
+  step has a live animated preview, and you can skip the whole thing if you would
+  rather just get in. Run it again any time from **Settings → Interface → Setup
+  wizard**.
 - **It moves like a real app.** Hover, press, cards, tabs and windows are animated
   across the whole UI, Studio included. The animations only redraw while something
   is actually moving, so a screen sitting still costs no extra frames and no extra

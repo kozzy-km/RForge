@@ -137,6 +137,18 @@ jobs:
             exit 1
           fi
 
+      # Step navigation and the screen-size draft of the first-launch wizard.
+      - name: Setup wizard unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: |
+          set -o pipefail
+          if ! cargo test --locked --lib welcome:: 2>&1 | tee /tmp/cargo-welcome.log; then
+            python3 tools/ci/annotate-errors.py /tmp/cargo-welcome.log
+            exit 1
+          fi
+
   build-arch:
     name: Build Native Lib (${{ matrix.arch }})
     runs-on: ubuntu-latest

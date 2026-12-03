@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+### Fixed
+- **Interface animations could not be turned on or off.** The Settings row was
+  wired to the option but `shown()` had no arm for `ui_animations`, so it fell
+  through to a catch-all that always reported `false`. The checkbox therefore
+  stayed unticked no matter what the setting was, and clicking it wrote `true`,
+  which is the default, so nothing was stored and the row never changed.
+  Animations were in fact running the whole time; the row just lied about it.
+  `shown()` is now split into an explicit per-option mapping plus an honest
+  fallback, and a test asserts every option in `OPTS` has its own arm, so a new
+  option cannot silently inherit the fallback again.
+- The standalone player hard-coded `animation_time = 0.0`, so its widgets snapped
+  while the editor's animated. It now follows the same preference.
+
+### Added
+- **First-launch setup wizard** (`src/welcome.rs`): a large floating window over
+  the Start Page, shown once after the Bootstrapper finishes downloading assets.
+  Three steps with **Back** / **Next**, a **Skip** escape at any point, and
+  **Finish** on the last step:
+  1. **Theme** - Creator, Studio, Dark, Light (and Christmas in season), applied
+     live so the window itself previews the choice.
+  2. **Screen size** - the DPI / UI-scale quick adjustment: Auto, a 50-200%
+     slider and preset chips, previewed in the mock-up and committed on continue
+     so dragging never re-lays-out the window under the finger.
+  3. **Mouse and touchpad** - pointer on/off, sensitivity, scroll speed, tap to
+     click, double-tap drag, two-finger right click, natural scroll, auto-hide
+     and pointer opacity. Reuses the Settings labels, so it is fully translated.
+  Each step has an animated preview drawn entirely with painter arithmetic: a
+  miniature Studio with a sliding ribbon tab, a rotating selected part, Explorer
+  and Properties (scaling with the chosen DPI), and a touchpad whose finger
+  traces a figure-eight while the cursor answers at the chosen sensitivity, with
+  tap ripples and a two-finger scroll phase. No textures, no retained meshes.
+  Reopen it any time from **Settings > Interface > Setup wizard > Run setup again**.
+
+## Unreleased
+
 ### Added
 - **Creator theme, now the default.** A near-black neutral canvas with **white
   primary buttons**, grey/semi-black secondary buttons and a single **vivid blue

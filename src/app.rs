@@ -433,6 +433,9 @@ pub struct RustudioApp {
     /// First-launch language picker (src/language_picker.rs): shown once before
     /// the Bootstrapper / Start Page until a language is chosen.
     language_picker: crate::language_picker::LanguagePicker,
+    /// First-launch setup wizard (src/welcome.rs): a floating three-step window
+    /// shown after the Bootstrapper finishes, before the Start Page.
+    welcome: crate::welcome::Welcome,
     changelog_screen: crate::changelog_screen::ChangelogScreen,
     crash_dialog: crate::crash_dialog::CrashDialogState,
     pub(crate) last_ui_frame: Option<Instant>,
@@ -840,6 +843,15 @@ impl RustudioApp {
                     crate::language_picker::LanguagePicker::start()
                 } else {
                     crate::language_picker::LanguagePicker::hidden()
+                }
+            },
+            welcome: {
+                // Same gate as the language picker: only a plain interactive
+                // launch, never a test / headless / screenshot run.
+                if !ed.harness.run.no_ui && ed.harness.plain() {
+                    crate::welcome::Welcome::start()
+                } else {
+                    crate::welcome::Welcome::hidden()
                 }
             },
             changelog_screen: {
@@ -5204,6 +5216,14 @@ impl RustudioApp {
 
     /// One frame, in eframe's window or offscreen (src/offscreen.rs).
     pub fn frame(&mut self, ui: &mut egui::Ui) {
+        // Settings > Interface > Setup wizard asked to run it again. One atomic
+        // swap, and only a plain interactive launch can ever show it.
+        if rustudio_core::rustudio_settings::take_welcome_replay()
+            && !self.ed.harness.run.no_ui
+            && self.ed.harness.plain()
+        {
+            self.welcome = crate::welcome::Welcome::start();
+        }
         // A display frame ends here and the next begins (the profiler gathers
         // every thread's records at this boundary).
         #[cfg(not(target_os = "android"))]
@@ -5539,7 +5559,7 @@ impl RustudioApp {
         let bootstrapper_active = self.bootstrapper.is_active();
         #[cfg(not(target_os = "android"))]
         let bootstrapper_active = false;
-        if !bootstrapper_active && !self.language_picker.is_active() {
+        if !bootstrapper_active && !self.language_picker.is_active() && !self.welcome.is_active() {
             if let crate::update::Action::Restart = self.updater.show(&ctx) {
                 ed.request(PendingAction::Restart);
             }
@@ -5830,6 +5850,11 @@ impl RustudioApp {
             if ed.game.account.busy() || ed.game.assets.busy() {
                 ctx.request_repaint();
             }
+            // First-launch setup wizard, floating over the Start Page. Its
+            // backdrop swallows pointer events, so nothing behind it is reachable.
+            if self.welcome.is_active() {
+                self.welcome.show(&ctx);
+            }
             #[cfg(target_os = "android")]
             {
                 crate::android::clipboard::after_frame(&ctx);
@@ -5838,6 +5863,11 @@ impl RustudioApp {
             }
             self.watchdog.complete();
             return;
+        }
+        // A place was already open (e.g. launched with a file), so there is no
+        // Start Page to float over: show the wizard as a modal instead.
+        if self.welcome.is_active() {
+            self.welcome.show(&ctx);
         }
         let is_harness = ed.harness.run.screenshot.is_some()
             || ed.harness.selftest.is_some()
