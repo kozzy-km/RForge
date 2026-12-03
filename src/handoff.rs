@@ -92,7 +92,7 @@ impl Handoff {
                 return;
             }
         };
-        let ip = match crate::android::share::lan_ipv4() {
+        let ip = match device_lan_ip() {
             Some(ip) => ip,
             None => {
                 self.error = Some(t("Connect to a Wi-Fi network to send to a PC.").into_owned());
@@ -230,6 +230,27 @@ fn human_size(n: usize) -> String {
     } else {
         format!("{n} B")
     }
+}
+
+/// The device's LAN IPv4 address. On Android it is read from the active
+/// network's `LinkProperties` (src/android/share.rs). On desktop a connected
+/// UDP socket reveals the outbound interface's address without sending any
+/// packet (std-only), so the QR handoff also works from a desktop build.
+#[cfg(target_os = "android")]
+fn device_lan_ip() -> Option<String> {
+    crate::android::share::lan_ipv4()
+}
+
+#[cfg(not(target_os = "android"))]
+fn device_lan_ip() -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    // No packet is sent: connect only picks the route, exposing the local IP.
+    socket.connect("8.8.8.8:80").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    if ip.is_loopback() || ip.is_unspecified() {
+        return None;
+    }
+    Some(ip.to_string())
 }
 
 /// Build a QR module grid (with a 4-module quiet zone) for `text`.
