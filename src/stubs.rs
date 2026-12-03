@@ -124,7 +124,7 @@ fn warn_stub_once(lua: &Lua, s: &'static Stub) {
         if let Ok(mut w) = world(lua) {
             w.output.push((
                 Level::Warn,
-                format!("rustudio: {}.{} is a stub (it does nothing here)", s.class, s.member),
+                format!("RForge: {}.{} is a stub (it does nothing here)", s.class, s.member),
             ));
         }
     }
@@ -236,5 +236,5 @@ pub fn unimplemented_call(lua: &Lua, this: Ref, class: &str, name: &str) -> mlua
         });
     }
     crate::telemetry::gap(lua, "call-unimplemented", class, name);
-    Err(rt_err(format!("{name} is not implemented in rustudio yet")))
+    Err(rt_err(format!("{name} is not implemented in RForge yet")))
 }

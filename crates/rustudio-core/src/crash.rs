@@ -67,7 +67,7 @@ fn args_line() -> String {
 
 fn header(kind: &str) -> String {
     format!(
-        "rustudio {} ({}) crashed: {kind}\npid {}\nargs: {}\n\n",
+        "RForge {} ({}) crashed: {kind}\npid {}\nargs: {}\n\n",
         env!("CARGO_PKG_VERSION"),
         option_env!("RUSTUDIO_GIT").unwrap_or("unknown commit"),
         std::process::id(),
@@ -167,7 +167,7 @@ pub fn install() {
                 notes_block()
             );
             if let Some(p) = write_report(&body) {
-                eprintln!("rustudio: crash report written to {}", p.display());
+                eprintln!("RForge: crash report written to {}", p.display());
             }
         }
         default_hook(info);
@@ -331,7 +331,7 @@ pub fn unseen_reports() -> Vec<String> {
         // The first line after the header that says what happened.
         let what = text
             .lines()
-            .find(|l| l.starts_with("panic in thread") || l.starts_with("RForge crashed: fatal") || l.starts_with("rustudio crashed: fatal"))
+            .find(|l| l.starts_with("panic in thread") || l.starts_with("RForge crashed: fatal") || l.starts_with("RForge crashed: fatal"))
             .unwrap_or("crash")
             .to_string();
         let msg = text

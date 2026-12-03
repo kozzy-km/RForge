@@ -1880,7 +1880,7 @@ fn shorten(p: &Path) -> String {
 }
 
 /// The place or model this activity was started to open ("Open with
-/// rustudio" in a file manager, a share sheet, a download notification):
+/// RForge" in a file manager, a share sheet, a download notification):
 /// the Intent's data URI, copied into the app's folder when it is a
 /// `content:` URI (another app's document, readable only through its
 /// ContentResolver) — unless the last start ended while opening that same

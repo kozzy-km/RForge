@@ -352,7 +352,7 @@ impl Editor {
                         .add_enabled(
                             ready,
                             egui::Button::new(RichText::new(label).color(pal.text_on_accent))
-                                .fill(pal.accent)
+                                .fill(pal.accent_hero)
                                 .corner_radius(8.0)
                                 .min_size(egui::vec2(76.0, 28.0)),
                         )

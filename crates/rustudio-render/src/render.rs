@@ -495,7 +495,7 @@ pub mod gpu_check {
             ..Default::default()
         };
         let (device, queue) = crate::gpu_caps::block_on(adapter.request_device(&desc))
-            .unwrap_or_else(|e| panic!("{} ({:?}) refused rustudio's limits: {e}", info.name, info.backend));
+            .unwrap_or_else(|e| panic!("{} ({:?}) refused RForge's limits: {e}", info.name, info.backend));
         let caps = crate::gpu_caps::GpuCaps::of_adapter(adapter, &device);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let mut r = Renderer::with_caps(&device, &queue, &caps);

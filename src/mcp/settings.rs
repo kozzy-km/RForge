@@ -170,7 +170,7 @@ impl McpSettings {
             .and_then(|t| match serde_json::from_str::<McpSettings>(&t) {
                 Ok(s) => Some(s),
                 Err(e) => {
-                    eprintln!("rustudio: ignoring the MCP settings ({e})");
+                    eprintln!("RForge: ignoring the MCP settings ({e})");
                     None
                 }
             })

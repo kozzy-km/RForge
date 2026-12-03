@@ -123,6 +123,20 @@ jobs:
             exit 1
           fi
 
+      # The motion layer is pure arithmetic plus egui's animation map, so it is
+      # testable on the host. This also type-checks the animation helpers the
+      # Android-only screens call.
+      - name: UI motion unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: |
+          set -o pipefail
+          if ! cargo test --locked --lib motion:: 2>&1 | tee /tmp/cargo-motion.log; then
+            python3 tools/ci/annotate-errors.py /tmp/cargo-motion.log
+            exit 1
+          fi
+
   build-arch:
     name: Build Native Lib (${{ matrix.arch }})
     runs-on: ubuntu-latest

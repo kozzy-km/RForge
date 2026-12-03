@@ -31,6 +31,8 @@ pub struct Handoff {
     session: Option<Session>,
     error: Option<String>,
     notice: Option<String>,
+    /// When the current modal appeared, for its fade/rise entrance.
+    opened_at: std::time::Instant,
 }
 
 struct Session {
@@ -44,7 +46,7 @@ struct Session {
 
 impl Default for Handoff {
     fn default() -> Self {
-        Self { session: None, error: None, notice: None }
+        Self { session: None, error: None, notice: None, opened_at: std::time::Instant::now() }
     }
 }
 
@@ -52,6 +54,11 @@ impl Handoff {
     /// True while a modal (QR session or error/notice) should be shown.
     pub fn is_active(&self) -> bool {
         self.session.is_some() || self.error.is_some() || self.notice.is_some()
+    }
+
+    /// Restart the entrance animation (a new modal is about to show).
+    fn mark_opened(&mut self) {
+        self.opened_at = std::time::Instant::now();
     }
 
     /// Share the current document through the system share sheet.
@@ -62,6 +69,7 @@ impl Handoff {
             Ok(v) => v,
             Err(e) => {
                 self.error = Some(e);
+                self.mark_opened();
                 return;
             }
         };
@@ -78,6 +86,7 @@ impl Handoff {
             let _ = encoded;
             self.error = Some(t("Sharing through the system share sheet is only available on Android.").into_owned());
         }
+        self.mark_opened();
     }
 
     /// Start a LAN server serving the document and show the QR modal.
@@ -89,6 +98,7 @@ impl Handoff {
             Ok(v) => v,
             Err(e) => {
                 self.error = Some(e);
+                self.mark_opened();
                 return;
             }
         };
@@ -96,6 +106,7 @@ impl Handoff {
             Some(ip) => ip,
             None => {
                 self.error = Some(t("Connect to a Wi-Fi network to send to a PC.").into_owned());
+                self.mark_opened();
                 return;
             }
         };
@@ -108,6 +119,7 @@ impl Handoff {
             }
             Err(e) => self.error = Some(format!("{}: {e}", t("Could not start the handoff server"))),
         }
+        self.mark_opened();
     }
 
     /// Stop any live LAN server.
@@ -125,14 +137,21 @@ impl Handoff {
         let pal = theme::current();
         let mut close = false;
         let mut copy = false;
+        let elapsed = self.opened_at.elapsed().as_secs_f32();
+        let enter = crate::motion::progress(elapsed, crate::motion::WINDOW);
+        if crate::motion::settling(elapsed, crate::motion::WINDOW) {
+            ctx.request_repaint();
+        }
+        let rise = 10.0 * (1.0 - enter);
 
         if let Some(session) = &self.session {
             egui::Window::new(t("Send to PC").into_owned())
                 .collapsible(false)
                 .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, rise])
                 .frame(egui::Frame::new().fill(pal.popup_bg).stroke(egui::Stroke::new(1.0, pal.border)).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::same(18)))
                 .show(ctx, |ui| {
+                    ui.set_opacity(enter);
                     ui.set_width(300.0);
                     ui.vertical_centered(|ui| {
                         ui.label(egui::RichText::new(t("Scan to open on a computer")).size(16.0).strong().color(pal.text));
@@ -169,9 +188,10 @@ impl Handoff {
             egui::Window::new(title)
                 .collapsible(false)
                 .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, rise])
                 .frame(egui::Frame::new().fill(pal.popup_bg).stroke(egui::Stroke::new(1.0, pal.border)).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::same(18)))
                 .show(ctx, |ui| {
+                    ui.set_opacity(enter);
                     ui.set_width(280.0);
                     ui.label(egui::RichText::new(msg).size(13.0).color(if is_err { pal.danger } else { pal.text }));
                     ui.add_space(12.0);

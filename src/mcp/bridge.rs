@@ -65,7 +65,7 @@ impl Bridge {
                 .find(|v| v["pid"].as_u64() == Some(pid))
                 .ok_or_else(|| format!("rustudio pid {pid} has no MCP on (closed, or MCP turned off); rustudio_windows lists the others"));
         }
-        list.into_iter().next().ok_or_else(|| "No rustudio window has MCP on. Open rustudio and turn MCP on (the MCP button in the top bar, beside Collaborate).".into())
+        list.into_iter().next().ok_or_else(|| "No RForge window has MCP on. Open RForge and turn MCP on (the MCP button in the top bar, beside Collaborate).".into())
     }
 
     fn call(&mut self, name: &str, args: &J) -> J {
@@ -87,9 +87,9 @@ impl Bridge {
                     }
                     Some(p) if sessions::list().iter().any(|v| v["pid"].as_u64() == Some(p)) => {
                         self.pid = Some(p);
-                        text(format!("Using rustudio pid {p}"), false)
+                        text(format!("Using RForge pid {p}"), false)
                     }
-                    Some(p) => text(format!("No rustudio window with pid {p} has MCP on"), true),
+                    Some(p) => text(format!("No RForge window with pid {p} has MCP on"), true),
                 }
             }
             _ => {
@@ -102,10 +102,10 @@ impl Bridge {
                 match post(port, &self.token, &msg) {
                     Ok(r) => match (r.get("result"), r.get("error")) {
                         (Some(res), _) => res.clone(),
-                        (_, Some(e)) => text(format!("rustudio: {}", e["message"].as_str().unwrap_or("error")), true),
-                        _ => text("rustudio sent an empty answer", true),
+                        (_, Some(e)) => text(format!("RForge: {}", e["message"].as_str().unwrap_or("error")), true),
+                        _ => text("RForge sent an empty answer", true),
                     },
-                    Err(e) => text(format!("rustudio pid {}: {e}", w["pid"]), true),
+                    Err(e) => text(format!("RForge pid {}: {e}", w["pid"]), true),
                 }
             }
         }
@@ -122,15 +122,15 @@ impl Bridge {
                 result(&id, json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": { "name": "rustudio", "title": "RuStudio", "version": env!("CARGO_PKG_VERSION") },
+                    "serverInfo": { "name": "rustudio", "title": "RForge", "version": env!("CARGO_PKG_VERSION") },
                     "instructions": "Drives open RuStudio windows (a native Roblox Studio) live: the place tree, properties, scripts, Luau in edit / Play, Output, screenshots, Play / Stop, place files and Team Create. Calls go to one window: rustudio_windows lists them, rustudio_use_window picks one (else the only / most recent). Paths are GetFullName paths. On a live Team Create place writes reach every collaborator; script edits become drafts (team_create_commit_drafts, then team_create_wait).",
                 }))
             }
             "ping" => result(&id, json!({})),
             "tools/list" => {
                 let mut tools = super::tools::list();
-                tools.push(json!({ "name": "rustudio_windows", "description": "Lists the open rustudio windows with MCP on (pid, title, place, mode, url) and which one calls go to.", "inputSchema": { "type": "object", "properties": {} }, "annotations": { "readOnlyHint": true } }));
-                tools.push(json!({ "name": "rustudio_use_window", "description": "Sends the following calls to the rustudio window with this pid (omit pid for the most recently updated one).", "inputSchema": { "type": "object", "properties": { "pid": { "type": "integer" } } }, "annotations": { "readOnlyHint": true } }));
+                tools.push(json!({ "name": "rustudio_windows", "description": "Lists the open RForge windows with MCP on (pid, title, place, mode, url) and which one calls go to.", "inputSchema": { "type": "object", "properties": {} }, "annotations": { "readOnlyHint": true } }));
+                tools.push(json!({ "name": "rustudio_use_window", "description": "Sends the following calls to the RForge window with this pid (omit pid for the most recently updated one).", "inputSchema": { "type": "object", "properties": { "pid": { "type": "integer" } } }, "annotations": { "readOnlyHint": true } }));
                 result(&id, json!({ "tools": tools }))
             }
             "tools/call" => {
@@ -187,7 +187,7 @@ mod tests {
         assert!(names.contains(&"run_luau") && names.contains(&"rustudio_windows"));
         let call = b.handle(&json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "get_tree" } })).unwrap();
         assert_eq!(call["result"]["isError"], true);
-        assert!(call["result"]["content"][0]["text"].as_str().unwrap().contains("No rustudio window has MCP on"));
+        assert!(call["result"]["content"][0]["text"].as_str().unwrap().contains("No RForge window has MCP on"));
         assert!(b.handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
     }
 }

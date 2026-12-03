@@ -90,9 +90,9 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Capture, String> {
     };
     let v: Value = serde_json::from_slice(&raw).map_err(|e| format!("not JSON: {e}"))?;
     if v.get("tracks").is_some() && v.get("names").is_some() {
-        let mut cap: Capture = serde_json::from_value(v).map_err(|e| format!("not a rustudio capture: {e}"))?;
+        let mut cap: Capture = serde_json::from_value(v).map_err(|e| format!("not a RForge capture: {e}"))?;
         if cap.version > CAPTURE_VERSION {
-            return Err(format!("capture version {} is newer than this rustudio reads ({CAPTURE_VERSION})", cap.version));
+            return Err(format!("capture version {} is newer than this RForge reads ({CAPTURE_VERSION})", cap.version));
         }
         for t in &mut cap.tracks {
             t.max_dur = t.spans.iter().map(|s| s.dur()).max().unwrap_or(0);

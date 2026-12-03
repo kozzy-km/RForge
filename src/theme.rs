@@ -96,6 +96,10 @@ pub struct ThemePalette {
     pub accent_hover: Color32,
     pub accent_soft: Color32,
     pub accent_secondary: Color32,
+    /// The single most important action on a screen ("hero" CTA: Update now,
+    /// Sign in, Publish). Equals `accent` in every theme except `creator`,
+    /// where primary buttons are white and only the hero action is blue.
+    pub accent_hero: Color32,
     pub success: Color32,
     pub warning: Color32,
     pub danger: Color32,
@@ -161,6 +165,108 @@ fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
+/// Built-in **Creator** theme (`creator`) — the default.
+///
+/// Modeled on Roblox Creator Hub's current interface: a near-black neutral
+/// canvas, **white primary buttons** with black text, grey/semi-black secondary
+/// buttons, and a single **vivid blue hero action** (also with black text).
+/// Everything else stays monochrome so the white and blue actions carry the
+/// hierarchy instead of colouring the whole chrome.
+pub fn creator_palette() -> ThemePalette {
+    ThemePalette {
+        is_light: false,
+
+        // Core Surfaces — Creator Hub's near-black neutrals.
+        canvas: rgb(0x11, 0x12, 0x17),
+        bar: rgb(0x19, 0x1A, 0x1F),
+        chrome: rgb(0x16, 0x17, 0x1C),
+        panel: rgb(0x19, 0x1A, 0x1F),
+        panel_alt: rgb(0x1E, 0x1F, 0x25),
+        card: rgb(0x1C, 0x1D, 0x23),
+        card_hover: rgb(0x24, 0x25, 0x2C),
+        input_bg: rgb(0x20, 0x21, 0x27),
+        // Secondary buttons: grey / semi-black, never blue.
+        pill_bg: rgb(0x26, 0x27, 0x2E),
+        pill_hover: rgb(0x33, 0x34, 0x3C),
+        popup_bg: rgb(0x1C, 0x1D, 0x23),
+        overlay_scrim: rgba(0x00, 0x00, 0x00, 0x99),
+
+        // Borders & Dividers — quiet, low-contrast separators.
+        border: rgb(0x2E, 0x2F, 0x36),
+        border_subtle: rgb(0x24, 0x25, 0x2B),
+        border_strong: rgb(0x43, 0x44, 0x4D),
+        divider: rgb(0x2A, 0x2B, 0x32),
+
+        // Text — near-white on near-black; black on the white/blue actions.
+        text: rgb(0xF5, 0xF6, 0xF7),
+        text_muted: rgb(0xB4, 0xB6, 0xBD),
+        text_dim: rgb(0x7E, 0x81, 0x89),
+        text_on_accent: rgb(0x0B, 0x0C, 0x0E),
+
+        // Primary actions are WHITE; the one hero action per screen is blue.
+        accent: rgb(0xFF, 0xFF, 0xFF),
+        accent_hover: rgb(0xE4, 0xE5, 0xE8),
+        accent_soft: rgba(0xFF, 0xFF, 0xFF, 0x14),
+        accent_secondary: rgb(0x00, 0xA2, 0xFF),
+        accent_hero: rgb(0x00, 0xA2, 0xFF),
+        success: rgb(0x3D, 0xBE, 0x73),
+        warning: rgb(0xE0, 0xA0, 0x30),
+        danger: rgb(0xF0, 0x52, 0x4D),
+        info: rgb(0x00, 0xA2, 0xFF),
+
+        // Selection & Tabs — a restrained blue-tinted selection, white active tab.
+        selection: rgb(0x1E, 0x3A, 0x52),
+        selection_text: rgb(0xEA, 0xF5, 0xFF),
+        tab_active: rgb(0x24, 0x25, 0x2C),
+        tab_inactive: rgb(0x16, 0x17, 0x1C),
+        tab_hover: rgb(0x1F, 0x20, 0x27),
+        hover: rgb(0x22, 0x23, 0x2A),
+
+        // Scrollbars & Controls
+        scrollbar_bg: rgb(0x16, 0x17, 0x1C),
+        scrollbar_thumb: rgb(0x3A, 0x3B, 0x44),
+        checkbox_bg: rgb(0x20, 0x21, 0x27),
+        slider_track: rgb(0x2E, 0x2F, 0x36),
+        slider_fill: rgb(0x00, 0xA2, 0xFF),
+
+        // Specialized Panels
+        start_sidebar: rgb(0x16, 0x17, 0x1C),
+        start_canvas: rgb(0x11, 0x12, 0x17),
+        start_card: rgb(0x1C, 0x1D, 0x23),
+        start_card_hover: rgb(0x24, 0x25, 0x2C),
+
+        explorer_row_alt: rgb(0x16, 0x17, 0x1C),
+        explorer_selected: rgb(0x1E, 0x3A, 0x52),
+
+        output_info: rgb(0x4F, 0xB8, 0xFF),
+        output_warn: rgb(0xE0, 0xA0, 0x30),
+        output_error: rgb(0xF0, 0x52, 0x4D),
+        output_print: rgb(0xE8, 0xE9, 0xEB),
+
+        anim_bg: rgb(0x16, 0x17, 0x1C),
+        anim_header: rgb(0x1C, 0x1D, 0x23),
+        anim_track_even: rgb(0x19, 0x1A, 0x1F),
+        anim_track_odd: rgb(0x1E, 0x1F, 0x25),
+        anim_playhead: rgb(0x00, 0xA2, 0xFF),
+        anim_keyframe: rgb(0xFF, 0xFF, 0xFF),
+        anim_keyframe_selected: rgb(0x00, 0xA2, 0xFF),
+        anim_accent: rgb(0x00, 0xA2, 0xFF),
+        anim_event: rgb(0xA7, 0x8B, 0xFA),
+
+        script_bg: rgb(0x14, 0x15, 0x1A),
+        script_gutter: rgb(0x19, 0x1A, 0x1F),
+        script_line_highlight: rgba(0xFF, 0xFF, 0xFF, 0x0F),
+
+        status_bar: rgb(0x16, 0x17, 0x1C),
+        status_playing: rgb(0x3D, 0xBE, 0x73),
+
+        joystick_bg: rgba(0xFF, 0xFF, 0xFF, 0x14),
+        joystick_ring: rgb(0x6E, 0x71, 0x7A),
+        joystick_knob: rgb(0xE8, 0xE9, 0xEB),
+        joystick_accent: rgb(0x00, 0xA2, 0xFF),
+    }
+}
+
 /// Built-in refined deep navy-slate Dark theme (`dark`).
 pub fn dark_palette() -> ThemePalette {
     ThemePalette {
@@ -197,6 +303,7 @@ pub fn dark_palette() -> ThemePalette {
         accent_hover: rgb(0x33, 0x74, 0xFF),
         accent_soft: rgba(0x1D, 0x63, 0xFF, 0x33),
         accent_secondary: rgb(0x60, 0xA5, 0xFA),
+        accent_hero: rgb(0x1D, 0x63, 0xFF),
         success: rgb(0x34, 0xD3, 0x99),
         warning: rgb(0xF5, 0xC2, 0x54),
         danger: rgb(0xEF, 0x53, 0x50),
@@ -291,6 +398,7 @@ pub fn light_palette() -> ThemePalette {
         accent_hover: rgb(0x15, 0x53, 0xE0),
         accent_soft: rgba(0x1D, 0x63, 0xFF, 0x22),
         accent_secondary: rgb(0x02, 0x84, 0xC7),
+        accent_hero: rgb(0x1D, 0x63, 0xFF),
         success: rgb(0x16, 0xA3, 0x4A),
         warning: rgb(0xD9, 0x77, 0x06),
         danger: rgb(0xDC, 0x26, 0x26),
@@ -388,6 +496,7 @@ pub fn studio_palette() -> ThemePalette {
         accent_hover: rgb(0x00, 0x8F, 0xE0),
         accent_soft: rgba(0x00, 0xA2, 0xFF, 0x1A),
         accent_secondary: rgb(0x00, 0x7A, 0xCC),
+        accent_hero: rgb(0x00, 0xA2, 0xFF),
         success: rgb(0x2E, 0x9E, 0x4F),
         warning: rgb(0xB2, 0x6A, 0x00),
         danger: rgb(0xD1, 0x34, 0x38),
@@ -482,6 +591,7 @@ pub fn christmas_palette() -> ThemePalette {
         accent_hover: rgb(0xDC, 0x48, 0x58),
         accent_soft: rgba(0xC8, 0x37, 0x46, 0x38),
         accent_secondary: rgb(0xE6, 0xBA, 0x5E),
+        accent_hero: rgb(0xC8, 0x37, 0x46),
         success: rgb(0x3F, 0xA8, 0x70),
         warning: rgb(0xE6, 0xBA, 0x5E),
         danger: rgb(0xE0, 0x52, 0x5E),
@@ -582,8 +692,8 @@ fn state() -> &'static RwLock<ThemeState> {
     static STATE: OnceLock<RwLock<ThemeState>> = OnceLock::new();
     STATE.get_or_init(|| {
         RwLock::new(ThemeState {
-            active_id: "studio".to_string(),
-            palette: studio_palette(),
+            active_id: "creator".to_string(),
+            palette: creator_palette(),
             imported: Vec::new(),
             loaded_dir: false,
         })
@@ -600,7 +710,7 @@ pub fn is_light() -> bool {
     state().read().unwrap().palette.is_light
 }
 
-/// Returns the active theme identifier (`"studio"`, `"dark"`, `"light"`, `"christmas"`, or imported theme ID).
+/// Returns the active theme identifier (`"creator"`, `"studio"`, `"dark"`, `"light"`, `"christmas"`, or imported theme ID).
 pub fn active_id() -> String {
     state().read().unwrap().active_id.clone()
 }
@@ -612,7 +722,9 @@ pub fn generation() -> u64 {
 
 fn palette_for_id(id: &str, imported: &[CustomTheme]) -> Option<(String, ThemePalette)> {
     let norm = id.trim();
-    if norm.eq_ignore_ascii_case("studio") {
+    if norm.eq_ignore_ascii_case("creator") {
+        Some(("creator".to_string(), creator_palette()))
+    } else if norm.eq_ignore_ascii_case("studio") {
         Some(("studio".to_string(), studio_palette()))
     } else if norm.eq_ignore_ascii_case("dark") {
         Some(("dark".to_string(), dark_palette()))
@@ -667,7 +779,7 @@ pub fn init_from_settings() {
     }
     let saved = rustudio_core::rustudio_settings::active_theme();
     if !set_active_internal(&saved, false) {
-        let _ = set_active_internal("studio", false);
+        let _ = set_active_internal("creator", false);
     }
 }
 
@@ -711,7 +823,7 @@ pub fn visuals_for(p: &ThemePalette) -> egui::Visuals {
     };
     v.dark_mode = !p.is_light;
     v.override_text_color = Some(p.text);
-    v.hyperlink_color = p.accent;
+    v.hyperlink_color = p.accent_hero;
     v.faint_bg_color = p.chrome;
     v.extreme_bg_color = p.input_bg;
     v.code_bg_color = p.script_bg;
@@ -738,8 +850,8 @@ pub fn visuals_for(p: &ThemePalette) -> egui::Visuals {
         color: shadow_color,
     };
     v.selection.bg_fill = p.selection;
-    v.selection.stroke = Stroke::new(1.0, p.accent);
-    v.text_cursor.stroke = Stroke::new(2.0, p.accent);
+    v.selection.stroke = Stroke::new(1.0, p.accent_hero);
+    v.text_cursor.stroke = Stroke::new(2.0, p.accent_hero);
 
     v.widgets.noninteractive.bg_fill = p.panel;
     v.widgets.noninteractive.weak_bg_fill = p.panel;
@@ -758,7 +870,7 @@ pub fn visuals_for(p: &ThemePalette) -> egui::Visuals {
 
     v.widgets.active.bg_fill = p.selection;
     v.widgets.active.weak_bg_fill = p.selection;
-    v.widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
+    v.widgets.active.bg_stroke = Stroke::new(1.0, p.accent_hero);
     v.widgets.active.fg_stroke = Stroke::new(1.0, p.selection_text);
 
     v.widgets.open.bg_fill = p.tab_active;
@@ -791,8 +903,11 @@ pub fn apply_to_egui(ctx: &egui::Context) {
     let mut style = (*ctx.global_style()).clone();
     style.visuals = visuals_for(&p);
     style.spacing.item_spacing = egui::vec2(6.0, 4.0);
-    // Studio's menus and panels appear at once (no fades).
-    style.animation_time = 0.0;
+    // Smooth hover/press/open transitions on every standard egui widget.
+    // egui interpolates the widget visuals itself and only asks for a redraw
+    // while a value is still moving, so an idle UI costs no extra frames.
+    // Settings > Interface > Interface animations turns this off (0.0).
+    style.animation_time = crate::motion::widget_animation_time();
     style.spacing.button_padding = egui::vec2(8.0, 3.0);
     // Studio's scroll bars take their own strip beside the content.
     style.spacing.scroll = egui::style::ScrollStyle::solid();
@@ -921,6 +1036,7 @@ const COLOR_TOKENS: &[ColorTokenSpec] = &[
     token!("Accents & Semantic", accent_hover, "Hover state for primary accent buttons and links"),
     token!("Accents & Semantic", accent_soft, "Soft tinted accent background for subtle highlights (#RRGGBBAA)"),
     token!("Accents & Semantic", accent_secondary, "Secondary highlight accent for badges, playheads, and callouts"),
+    token!("Accents & Semantic", accent_hero, "The single most important action on a screen (Update now, Sign in, Publish)"),
     token!("Accents & Semantic", success, "Positive confirmation status, connected indicators, and valid checks"),
     token!("Accents & Semantic", warning, "Caution banners, restart-required tags, and warnings"),
     token!("Accents & Semantic", danger, "Destructive actions, errors, and validation failures"),
@@ -1131,7 +1247,7 @@ fn slugify_theme_id(name: &str) -> String {
     } else {
         trimmed
     };
-    if matches!(base.as_str(), "studio" | "dark" | "light" | "christmas") {
+    if matches!(base.as_str(), "creator" | "studio" | "dark" | "light" | "christmas") {
         format!("custom-{base}")
     } else {
         base
@@ -1139,7 +1255,8 @@ fn slugify_theme_id(name: &str) -> String {
 }
 
 /// Parses and validates a Rustudio XML theme document.
-/// Any omitted `<Color>` tokens cleanly inherit from `base="dark"` or `base="light"`.
+/// Any omitted `<Color>` tokens cleanly inherit from the named built-in `base`
+/// (`creator`, `studio`, `dark`, `light` or `christmas`).
 pub fn parse_xml_theme(xml: &str) -> Result<CustomTheme, String> {
     let cleaned = strip_xml_comments(xml.trim_start_matches('\u{FEFF}'))?;
     let mut rest = cleaned.as_str();
@@ -1227,11 +1344,14 @@ pub fn parse_xml_theme(xml: &str) -> Result<CustomTheme, String> {
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "dark".to_string());
             palette = match base.as_str() {
+                "creator" => creator_palette(),
+                "studio" => studio_palette(),
                 "dark" => dark_palette(),
                 "light" => light_palette(),
+                "christmas" => christmas_palette(),
                 other => {
                     return Err(format!(
-                        "Invalid base='{other}' on <RustudioTheme> (expected 'dark' or 'light')"
+                        "Invalid base='{other}' on <RustudioTheme> (expected 'creator', 'studio', 'dark', 'light' or 'christmas')"
                     ));
                 }
             };

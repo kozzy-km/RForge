@@ -11087,7 +11087,7 @@ mod weld_offset_tests {
     /// parts in the Workspace) and keeps it while out of the Workspace; a
     /// weld made outside the Workspace holds its parts where they are when
     /// they enter it; Enabled or Part0/Part1 set again takes a new offset.
-    /// rustudio snapped every such weld to an identity offset.
+    /// RForge snapped every such weld to an identity offset.
     #[test]
     fn weld_constraint_offset_is_taken_when_active() {
         let out = run(|_| {}, r#"

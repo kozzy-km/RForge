@@ -344,12 +344,12 @@ fn call_editor(tx: &Sender<Job>, shared: &Arc<Mutex<Shared>>, tool: &str, args: 
     }
     let (reply, rx) = channel();
     if tx.send(Job { tool: tool.to_string(), args, client: client.to_string(), reply }).is_err() {
-        return ToolResult::error("rustudio's MCP server stopped");
+        return ToolResult::error("RForge's MCP server stopped");
     }
     if let Some(ctx) = shared.lock().unwrap().ctx.clone() {
         ctx.request_repaint();
     }
-    rx.recv_timeout(CALL_TIMEOUT).unwrap_or_else(|_| ToolResult::error("rustudio didn't answer the call (the window closed, or its frame loop is stuck)"))
+    rx.recv_timeout(CALL_TIMEOUT).unwrap_or_else(|_| ToolResult::error("RForge didn't answer the call (the window closed, or its frame loop is stuck)"))
 }
 
 pub struct Reply {
@@ -388,7 +388,7 @@ pub fn handle_message(msg: &J, info: &J, call: &mut dyn FnMut(&str, J) -> ToolRe
             let mut r = ok(json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false } },
-                "serverInfo": { "name": "rustudio", "title": "RuStudio", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "rustudio", "title": "RForge", "version": env!("CARGO_PKG_VERSION") },
                 "instructions": instructions(info),
             }));
             r.initialized = Some(client);

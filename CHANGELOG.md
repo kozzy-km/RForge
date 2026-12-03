@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Creator theme, now the default.** A near-black neutral canvas with **white
+  primary buttons**, grey/semi-black secondary buttons and a single **vivid blue
+  hero action** (black text on both white and blue), modeled on Roblox Creator
+  Hub's current interface. A new `accent_hero` palette token carries that one
+  blue action; every other theme sets it to its own accent, so nothing else
+  changed. The previous default **Studio** light theme is still one tap away in
+  Settings > Themes, alongside Dark, Light and Christmas.
+- **Interface animations, everywhere.** A new `src/motion.rs` layer plus egui's
+  own widget interpolation give the whole app (Studio included) smooth hover,
+  press, card lift, sliding ribbon tab indicator, and window/modal fade-and-rise.
+  Startup gets a fade-in card and a wiping accent bar. They only schedule redraws
+  while something is actually moving, so an idle screen costs no extra frames or
+  battery, and no threads, timers or retained scene graph are involved. Toggle:
+  **Settings > Interface > Interface animations** (or `RUSTUDIO_ANIMATIONS=0`),
+  which makes every state change instant and allocation-free.
+- **XML themes can now inherit any built-in.** `base=` accepts `creator`,
+  `studio`, `dark`, `light` and `christmas` (previously only dark/light).
+- `docs/ANDROID-32BIT.md`: feasibility study for 32-bit Android
+  (`armeabi-v7a` / `x86`). Research only, nothing implemented.
+
+### Changed
+- **Branding cleanup.** The boot screen title said `RUSTUDIO` and the Start Page
+  footer, About dialog, Settings version and profiler captures said
+  `rustudio <version>`; all now read RForge. Also swept the remaining
+  user-visible prose (window titles, macOS menu items, Settings descriptions,
+  Output and error messages). Technical identity is untouched: package id, crate
+  names, config folder, `RUSTUDIO_*` env vars, logcat tag, Luau chunk-name markers
+  and MCP protocol name.
+- README rewritten in a plainer, more direct voice, without em dashes, and the
+  Contributing section was removed. Credits stays.
+
 ## Unreleased — RForge
 
 The project is now **RForge** — a remodeled fork of

@@ -471,7 +471,7 @@ mod tests {
         assert_eq!(r.size, [4, 2, 4]);
         assert_eq!(r.get([0, 0, 0]).0, 10, "Snow first");
         assert_eq!(r.get([3, 1, 3]).0, 2, "Grass last");
-        // rustudio writes the same blob.
+        // RForge writes the same blob.
         assert_eq!(Voxels::decode(&r.to_smooth_grid([10, 1, 20])).unwrap().encode(), v.encode());
     }
 

@@ -581,7 +581,7 @@ impl Audio {
                     match got {
                         Ok(m) => Output::Ready(m),
                         Err(e) => {
-                            eprintln!("rustudio: {e}; sounds will be silent");
+                            eprintln!("RForge: {e}; sounds will be silent");
                             self.hold = None;
                             Output::Failed(e)
                         }

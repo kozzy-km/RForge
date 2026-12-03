@@ -240,7 +240,7 @@ pub fn load() -> Option<Layout> {
     match serde_json::from_str::<Layout>(&text) {
         Ok(l) => migrate_layout(l),
         Err(e) => {
-            eprintln!("rustudio: ignoring {}: {e}", path().display());
+            eprintln!("RForge: ignoring {}: {e}", path().display());
             None
         }
     }

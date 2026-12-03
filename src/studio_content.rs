@@ -102,7 +102,7 @@ pub fn spawn_background_install_if_missing() {
             match install(&step) {
                 Ok(v) => {
                     post(false, format!(
-                        "Studio content {v} installed in {}. Play now uses Roblox's default character and player scripts; restart rustudio to use Studio's fonts everywhere.",
+                        "Studio content {v} installed in {}. Play now uses Roblox's default character and player scripts; restart RForge to use Studio's fonts everywhere.",
                         install_dir().display()
                     ));
                     break;
@@ -112,7 +112,7 @@ pub fn spawn_background_install_if_missing() {
                     std::thread::sleep(std::time::Duration::from_secs(20));
                 }
                 Err(e) => post(true, format!(
-                    "Couldn't download Studio's built-in content: {e}. It continues where it stopped at the next start; `rustudio --install-studio-content` retries now, or point RUSTUDIO_STUDIO_DIR at a Studio install."
+                    "Couldn't download Studio's built-in content: {e}. It continues where it stopped at the next start; `RForge --install-studio-content` retries now, or point RUSTUDIO_STUDIO_DIR at a Studio install."
                 )),
             }
         }

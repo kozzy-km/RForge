@@ -7188,7 +7188,7 @@ fn call_inner(lua: &Lua, name: &str, this: Ref, args: &MultiValue, domains: u16)
                 .iter()
                 .any(|(_, t)| t.starts_with("Terrain editing"));
             if first {
-                world(lua)?.output.push((Level::Warn, format!("Terrain editing from scripts (Terrain:{name}) isn't supported in rustudio yet; the terrain stays as saved")));
+                world(lua)?.output.push((Level::Warn, format!("Terrain editing from scripts (Terrain:{name}) isn't supported in RForge yet; the terrain stays as saved")));
             }
             none()
         }

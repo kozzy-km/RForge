@@ -100,14 +100,14 @@ pub const OPTS: &[Opt] = &[
         key: "update_check",
         cat: "Updates",
         label: "Check for updates on start",
-        desc: "Looks for a newer rustudio release on GitHub when rustudio starts. Takes effect at the next start.",
+        desc: "Looks for a newer RForge release on GitHub when RForge starts. Takes effect at the next start.",
         env: "RUSTUDIO_NO_UPDATE_CHECK",
         kind: OptKind::Bool,
     },
 ];
 
 pub fn opt(key: &str) -> &'static Opt {
-    OPTS.iter().find(|o| o.key == key).expect("rustudio option")
+    OPTS.iter().find(|o| o.key == key).expect("RForge option")
 }
 
 // ------------------------------------------------------------------ store
@@ -147,7 +147,7 @@ pub fn init(persist: bool) {
         .and_then(|t| match serde_json::from_str::<serde_json::Map<String, Value>>(&t) {
             Ok(m) => Some(m),
             Err(e) => {
-                eprintln!("rustudio: ignoring {}: {e}", f.display());
+                eprintln!("RForge: ignoring {}: {e}", f.display());
                 None
             }
         })

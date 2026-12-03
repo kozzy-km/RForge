@@ -109,7 +109,7 @@ fn export_name(chrome: bool) -> (String, &'static str, &'static str) {
     if chrome {
         (format!("rustudio-profile-{stamp}.json"), "Chrome trace", "json")
     } else {
-        (format!("rustudio-profile-{stamp}.rsprof"), "rustudio capture", "rsprof")
+        (format!("rustudio-profile-{stamp}.rsprof"), "RForge capture", "rsprof")
     }
 }
 

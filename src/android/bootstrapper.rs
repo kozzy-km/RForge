@@ -55,6 +55,9 @@ impl Default for Bootstrapper {
 impl Bootstrapper {
     pub fn new() -> Self {
         let now = Instant::now();
+        // The boot screen draws before `Editor::frame` ever runs, so pick up the
+        // motion preference here too or the entrance would ignore a disabled setting.
+        crate::motion::refresh();
         Self {
             phase: Phase::CheckingUpdates,
             started_at: now,
@@ -125,27 +128,39 @@ impl Bootstrapper {
                     _ => 232.0f32,
                 };
                 let card_h = card_h.min((avail.height() - 24.0).max(190.0));
-                let card_rect = Rect::from_center_size(avail.center(), Vec2::new(card_w, card_h));
+                // Startup entrance: the card fades in and rises the last few
+                // pixels. Pure function of elapsed time, so it holds no state
+                // and stops costing frames the moment it settles.
+                let boot_t = crate::motion::progress(
+                    self.started_at.elapsed().as_secs_f32(),
+                    crate::motion::ENTER,
+                );
+                let card_rect = crate::motion::rise(
+                    Rect::from_center_size(avail.center(), Vec2::new(card_w, card_h)),
+                    boot_t,
+                    10.0,
+                );
 
-                let painter = ui.painter();
+                let painter = ui.painter().clone();
                 // Sharp, professional Roblox Studio-style window frame (no bubbly rounded corners).
-                painter.rect_filled(card_rect, CornerRadius::same(2), pal.card);
+                painter.rect_filled(card_rect, CornerRadius::same(2), crate::motion::fade(pal.card, boot_t));
                 painter.rect_stroke(
                     card_rect,
                     CornerRadius::same(2),
-                    Stroke::new(1.0, pal.border),
+                    Stroke::new(1.0, crate::motion::fade(pal.border, boot_t)),
                     egui::StrokeKind::Inside,
                 );
 
-                // Crisp 2px top Studio blue accent bar.
+                // Crisp 2px top accent bar; it wipes in from the left.
                 let strip = Rect::from_min_size(
                     card_rect.min,
-                    Vec2::new(card_rect.width(), 2.0),
+                    Vec2::new(card_rect.width() * boot_t, 2.0),
                 );
-                painter.rect_filled(strip, CornerRadius::ZERO, pal.accent);
+                painter.rect_filled(strip, CornerRadius::ZERO, pal.accent_hero);
 
                 let inner = card_rect.shrink2(Vec2::new(24.0, 22.0));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                    ui.set_opacity(boot_t);
                     ui.vertical_centered(|ui| {
                         // Authentic Rustudio app logo (with rare 1.5% splash Easter egg).
                         if self.use_rare_logo {
@@ -156,7 +171,7 @@ impl Bootstrapper {
 
                         ui.add_space(8.0);
                         ui.label(
-                            RichText::new("RUSTUDIO")
+                            RichText::new("RFORGE")
                                 .font(FontId::proportional(21.0))
                                 .strong()
                                 .color(pal.text),
@@ -491,7 +506,7 @@ fn draw_progress_bar(ui: &mut egui::Ui, fraction: Option<f32>, time_secs: f32) {
 fn primary_button(ui: &mut egui::Ui, label: &str, width: f32) -> egui::Response {
     let pal = crate::studio_ui::theme::current();
     let btn = egui::Button::new(RichText::new(label).size(13.0).strong().color(pal.text_on_accent))
-        .fill(pal.accent)
+        .fill(pal.accent_hero)
         .corner_radius(CornerRadius::same(2))
         .min_size(Vec2::new(width, 34.0));
     let resp = ui.add(btn);

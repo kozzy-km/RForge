@@ -113,7 +113,7 @@ impl ToolImpl {
     }
 }
 
-pub const TOOL_IMPLS: &[(&str, &str)] = &[("rustudio", "rustudio's"), ("roblox", "Roblox's")];
+pub const TOOL_IMPLS: &[(&str, &str)] = &[("rustudio", "RForge's"), ("roblox", "Roblox's")];
 
 /// Duplicated Studio tools that can use either rustudio's native
 /// implementation or Roblox's built-in plugin when built-in plugins are on.
@@ -396,6 +396,14 @@ pub const OPTS: &[Opt] = &[
         kind: OptKind::Bool,
     },
     Opt {
+        key: "ui_animations",
+        cat: "Interface",
+        label: "Interface animations",
+        desc: "Smooth hover, press, card, tab and window transitions across the whole app. They only redraw while something is actually moving, so an idle screen costs no extra frames or battery. Turn off for instant, motion-free UI.",
+        env: "RUSTUDIO_ANIMATIONS",
+        kind: OptKind::Bool,
+    },
+    Opt {
         key: "ui_scale",
         cat: "Interface",
         label: "Editor UI size",
@@ -582,7 +590,7 @@ pub const OPTS: &[Opt] = &[
         key: "core_scripts",
         cat: "Play",
         label: "Roblox's CoreScripts",
-        desc: "Play runs Roblox's own CoreScripts and CorePackages from Studio's data model patch (in-game chat, top bar, player list and escape menu) when installed, falling back to rustudio's built-in UI when absent or turned off. Next Play.",
+        desc: "Play runs Roblox's own CoreScripts and CorePackages from Studio's data model patch (in-game chat, top bar, player list and escape menu) when installed, falling back to RForge's built-in UI when absent or turned off. Next Play.",
         env: "RUSTUDIO_CORE_SCRIPTS",
         kind: OptKind::Bool,
     },
@@ -598,7 +606,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_toolbox",
         cat: "Plugins",
         label: "Toolbox",
-        desc: "Use rustudio's native Toolbox or Roblox's built-in Toolbox plugin. Applies when opening a place or restarting.",
+        desc: "Use RForge's native Toolbox or Roblox's built-in Toolbox plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_TOOLBOX",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -606,7 +614,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_terrain_editor",
         cat: "Plugins",
         label: "Terrain Editor",
-        desc: "Use rustudio's native Terrain Editor or Roblox's built-in TerrainEditor plugin. Applies when opening a place or restarting.",
+        desc: "Use RForge's native Terrain Editor or Roblox's built-in TerrainEditor plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_TERRAIN_EDITOR",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -614,7 +622,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_draggers",
         cat: "Plugins",
         label: "Select / Move / Scale / Rotate",
-        desc: "Use rustudio's native viewport tools or Roblox's built-in Select, Move, Scale and Rotate dragger plugins. Applies when opening a place or restarting.",
+        desc: "Use RForge's native viewport tools or Roblox's built-in Select, Move, Scale and Rotate dragger plugins. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_DRAGGERS",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -622,7 +630,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_view_selector",
         cat: "Plugins",
         label: "View cube",
-        desc: "Use rustudio's native viewport orientation cube or Roblox's built-in ViewSelector plugin. Applies when opening a place or restarting.",
+        desc: "Use RForge's native viewport orientation cube or Roblox's built-in ViewSelector plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_VIEW_SELECTOR",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -630,7 +638,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_rig_builder",
         cat: "Plugins",
         label: "Character / Rig Builder",
-        desc: "Use rustudio's native Character builder or Roblox's built-in RigGenerator plugin. Applies when opening a place or restarting.",
+        desc: "Use RForge's native Character builder or Roblox's built-in RigGenerator plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_RIG_BUILDER",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -638,7 +646,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_material_picker",
         cat: "Plugins",
         label: "Material Picker",
-        desc: "Use rustudio's native Material picker or Roblox's built-in MaterialPicker plugin. Applies when opening a place or restarting.",
+        desc: "Use RForge's native Material picker or Roblox's built-in MaterialPicker plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_MATERIAL_PICKER",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -670,14 +678,14 @@ pub const OPTS: &[Opt] = &[
         key: "update_check",
         cat: "Updates",
         label: "Check for updates on start",
-        desc: "Looks for a newer rustudio release on GitHub when rustudio starts. Takes effect at the next start.",
+        desc: "Looks for a newer RForge release on GitHub when RForge starts. Takes effect at the next start.",
         env: "RUSTUDIO_NO_UPDATE_CHECK",
         kind: OptKind::Bool,
     },
 ];
 
 pub fn opt(key: &str) -> &'static Opt {
-    OPTS.iter().find(|o| o.key == key).expect("rustudio option")
+    OPTS.iter().find(|o| o.key == key).expect("RForge option")
 }
 
 // ------------------------------------------------------------------ store
@@ -717,7 +725,7 @@ pub fn init(persist: bool) {
         .and_then(|t| match serde_json::from_str::<serde_json::Map<String, Value>>(&t) {
             Ok(m) => Some(m),
             Err(e) => {
-                eprintln!("rustudio: ignoring {}: {e}", f.display());
+                eprintln!("RForge: ignoring {}: {e}", f.display());
                 None
             }
         })
@@ -945,7 +953,7 @@ pub fn resolve_tool_impl(env: Option<&str>, saved: Option<&Value>) -> ToolImpl {
             {
                 ToolImpl::Rustudio
             } else {
-                eprintln!("rustudio: unknown tool choice {v:?} (rustudio|roblox), using rustudio");
+                eprintln!("RForge: unknown tool choice {v:?} (rustudio|roblox), using rustudio");
                 ToolImpl::Rustudio
             }
         }
@@ -1302,6 +1310,20 @@ pub fn show_view_selector() -> bool {
 
 pub fn set_show_view_selector(on: bool) {
     set_bool("show_view_selector", on);
+}
+
+/// Smooth UI transitions (hover, press, cards, tabs, windows). On by default;
+/// off means every state change is instant and schedules no extra redraws.
+pub fn ui_animations() -> bool {
+    resolve_bool_opt(
+        env("RUSTUDIO_ANIMATIONS").as_deref(),
+        saved("ui_animations").as_ref(),
+        bool_default("ui_animations"),
+    )
+}
+
+pub fn set_ui_animations(on: bool) {
+    set_bool("ui_animations", on);
 }
 
 pub fn virtual_mouse_enabled() -> bool {
@@ -1844,7 +1866,8 @@ pub fn set_path(key: &str, v: &str) {
     set(key, (!t.is_empty()).then(|| Value::String(t.to_string())));
 }
 
-/// Active UI theme ID (`"dark"`, `"light"`, `"christmas"`, or an imported XML theme ID).
+/// Active UI theme ID (`"creator"` by default, `"studio"`, `"dark"`, `"light"`,
+/// `"christmas"`, or an imported XML theme ID).
 pub fn active_theme() -> String {
     if let Some(v) = env("RUSTUDIO_THEME") {
         let t = v.trim();
@@ -1857,15 +1880,16 @@ pub fn active_theme() -> String {
             return v;
         }
     }
-    "studio".to_string()
+    "creator".to_string()
 }
 
-/// Persists the active UI theme ID (default `"studio"` removes the key from JSON).
+/// Persists the active UI theme ID (default `"creator"` removes the key from JSON).
 pub fn set_active_theme(id: &str) {
     let t = id.trim();
-    // "studio" is the default theme, so it is stored implicitly (no saved value);
-    // every other theme (including the former default "dark") is persisted.
-    if t.is_empty() || t.eq_ignore_ascii_case("studio") {
+    // "creator" is the default theme, so it is stored implicitly (no saved value);
+    // every other theme (including the former defaults "studio" and "dark") is
+    // persisted explicitly, so a deliberate choice always survives a restart.
+    if t.is_empty() || t.eq_ignore_ascii_case("creator") {
         set("active_theme", None);
     } else {
         set("active_theme", Some(Value::String(t.to_string())));
@@ -2339,9 +2363,9 @@ mod tests {
     }
 
     #[test]
-    fn active_theme_persists_and_defaults_to_studio() {
-        set_active_theme("studio");
-        assert_eq!(active_theme(), "studio");
+    fn active_theme_persists_and_defaults_to_creator() {
+        set_active_theme("creator");
+        assert_eq!(active_theme(), "creator");
         assert_eq!(saved("active_theme"), None);
 
         set_active_theme("dark");
@@ -2357,6 +2381,10 @@ mod tests {
 
         set_active_theme("studio");
         assert_eq!(active_theme(), "studio");
+        assert_eq!(saved("active_theme"), Some(json!("studio")));
+
+        set_active_theme("creator");
+        assert_eq!(active_theme(), "creator");
         assert_eq!(saved("active_theme"), None);
     }
 }

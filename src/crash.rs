@@ -564,7 +564,7 @@ pub fn install() {
             body.push('\n');
 
             if let Some(p) = write_pending_panic_report(&body) {
-                eprintln!("rustudio: crash report written to {}", p.display());
+                eprintln!("RForge: crash report written to {}", p.display());
             }
         }
         default_hook(info);

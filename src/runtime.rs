@@ -6737,7 +6737,7 @@ impl Runtime {
         match domains::assets_cloud::scene::create_thread(&self.lua,f) {
             Ok(th) if crate::bench::lua_prof_on() => crate::bench::lua_timed(
                 name_key(name),
-                || format!("(rustudio) {name}"),
+                || format!("(RForge) {name}"),
                 || resume(&self.lua, &th, args),
             ),
             Ok(th) => resume(&self.lua, &th, args),
