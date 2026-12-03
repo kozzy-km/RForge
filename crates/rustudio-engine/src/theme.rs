@@ -183,8 +183,13 @@ pub fn apply(ctx: &egui::Context) {
     let mut style = (*ctx.global_style()).clone();
     style.visuals = visuals_for(&p);
     style.spacing.item_spacing = egui::vec2(6.0, 4.0);
-    // Menus and panels appear at once (no fades).
-    style.animation_time = 0.0;
+    // Same motion preference as the editor, so the standalone player's widgets
+    // animate too instead of snapping. egui only redraws while a value moves.
+    style.animation_time = if rustudio_core::rustudio_settings::ui_animations() {
+        0.11
+    } else {
+        0.0
+    };
     style.spacing.button_padding = egui::vec2(6.0, 2.0);
     // Scroll bars take their own strip beside the content so they don't cover row controls.
     style.spacing.scroll = egui::style::ScrollStyle::solid();

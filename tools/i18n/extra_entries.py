@@ -638,3 +638,91 @@ def register(add):
         "アプリ全体で、ホバー、押下、カード、タブ、ウィンドウの切り替えを滑らかにします。実際に動いている間だけ再描画するため、静止した画面は追加のフレームやバッテリーを消費しません。オフにすると、アニメーションのない即時の表示になります。",
         "앱 전체에서 hover, 누름, 카드, 탭, 창 전환을 부드럽게 합니다. 실제로 움직이는 동안에만 다시 그리므로, 정지된 화면은 추가 프레임이나 배터리를 쓰지 않습니다. 끄면 애니메이션 없이 즉시 표시됩니다.",
         "在整个应用中为悬停、按下、卡片、标签页和窗口提供平滑过渡。仅在元素真正移动时重绘，因此静止画面不会消耗额外帧数或电量。关闭后界面即时响应且无动效。")
+
+    # ================= First-launch setup wizard (src/welcome.rs) =================
+    add("Three quick steps to set things up. You can change all of this later in Settings.",
+        "Tres pasos rápidos para configurarlo todo. Puedes cambiarlo más tarde en Ajustes.",
+        "Três passos rápidos para configurar tudo. Você pode mudar isso depois em Configurações.",
+        "Trois étapes rapides pour tout configurer. Vous pourrez modifier cela plus tard dans les Paramètres.",
+        "Drei kurze Schritte zur Einrichtung. All das lässt sich später in den Einstellungen ändern.",
+        "Tre rapidi passaggi per configurare tutto. Puoi modificare tutto più tardi nelle Impostazioni.",
+        "Три быстрых шага для настройки. Всё это можно изменить позже в Настройках.",
+        "3つの簡単なステップで設定します。これらはすべて後から設定で変更できます。",
+        "세 가지 간단한 단계로 설정합니다. 나중에 설정에서 모두 변경할 수 있습니다.",
+        "三个简单步骤完成设置。之后都可以在设置中更改。")
+    add("Choose your theme", "Elige tu tema", "Escolha seu tema", "Choisissez votre thème", "Wähle dein Design", "Scegli il tuo tema", "Выберите тему", "テーマを選択", "테마 선택", "选择主题")
+    add("Pick the look of the whole app. The preview changes as you choose.",
+        "Elige el aspecto de toda la app. La vista previa cambia al elegir.",
+        "Escolha a aparência de todo o app. A prévia muda conforme você escolhe.",
+        "Choisissez l'apparence de toute l'application. L'aperçu change selon votre choix.",
+        "Wähle das Aussehen der gesamten App. Die Vorschau ändert sich mit deiner Auswahl.",
+        "Scegli l'aspetto di tutta l'app. L'anteprima cambia in base alla scelta.",
+        "Выберите оформление всего приложения. Предпросмотр меняется при выборе.",
+        "アプリ全体の外観を選びます。選択するとプレビューが変わります。",
+        "앱 전체의 모양을 선택하세요. 선택하면 미리보기가 바뀝니다.",
+        "选择整个应用的外观。预览会随选择而变化。")
+    add("Screen size", "Tamaño de pantalla", "Tamanho da tela", "Taille de l'écran", "Bildschirmgröße", "Dimensione schermo", "Размер экрана", "画面サイズ", "화면 크기", "屏幕尺寸")
+    add("Make the interface larger or smaller. Auto picks a size from your screen's DPI.",
+        "Agranda o reduce la interfaz. Auto elige un tamaño según el DPI de tu pantalla.",
+        "Aumente ou diminua a interface. Auto escolhe um tamanho pelo DPI da sua tela.",
+        "Agrandissez ou réduisez l'interface. Auto choisit une taille selon le DPI de votre écran.",
+        "Vergrößere oder verkleinere die Oberfläche. Auto wählt eine Größe anhand der DPI deines Bildschirms.",
+        "Ingrandisci o riduci l'interfaccia. Auto sceglie una dimensione in base ai DPI dello schermo.",
+        "Увеличьте или уменьшите интерфейс. «Авто» подбирает размер по DPI экрана.",
+        "インターフェースを大きくまたは小さくします。「自動」は画面のDPIからサイズを選びます。",
+        "인터페이스를 더 크게 또는 작게 만듭니다. 자동은 화면 DPI에 맞는 크기를 선택합니다.",
+        "放大或缩小界面。“自动”会根据屏幕 DPI 选择大小。")
+    add("Mouse and touchpad", "Mouse y touchpad", "Mouse e touchpad", "Souris et pavé tactile", "Maus und Touchpad", "Mouse e touchpad", "Мышь и тачпад", "マウスとタッチパッド", "마우스와 터치패드", "鼠标与触摸板")
+    add("Turn the on-screen pointer on or off and tune how it moves.",
+        "Activa o desactiva el puntero en pantalla y ajusta cómo se mueve.",
+        "Ative ou desative o ponteiro na tela e ajuste como ele se move.",
+        "Activez ou désactivez le pointeur à l'écran et réglez son déplacement.",
+        "Schalte den Bildschirmzeiger ein oder aus und passe seine Bewegung an.",
+        "Attiva o disattiva il puntatore su schermo e regola come si muove.",
+        "Включите или выключите экранный указатель и настройте его движение.",
+        "画面上のポインターをオン/オフし、動きを調整します。",
+        "화면 포인터를 켜거나 끄고 움직임을 조정합니다.",
+        "开启或关闭屏幕指针，并调整其移动方式。")
+    add("The preview shows the new size. It applies when you continue.",
+        "La vista previa muestra el nuevo tamaño. Se aplica al continuar.",
+        "A prévia mostra o novo tamanho. Ele é aplicado ao continuar.",
+        "L'aperçu montre la nouvelle taille. Elle s'applique en continuant.",
+        "Die Vorschau zeigt die neue Größe. Sie wird beim Fortfahren übernommen.",
+        "L'anteprima mostra la nuova dimensione. Viene applicata quando continui.",
+        "Предпросмотр показывает новый размер. Он применится при продолжении.",
+        "プレビューに新しいサイズが表示されます。続行すると適用されます。",
+        "미리보기에 새 크기가 표시됩니다. 계속하면 적용됩니다.",
+        "预览显示新的大小。继续后即会应用。")
+    add("Turn on the pointer to adjust these.",
+        "Activa el puntero para ajustar estas opciones.",
+        "Ative o ponteiro para ajustar estas opções.",
+        "Activez le pointeur pour régler ces options.",
+        "Schalte den Zeiger ein, um diese Optionen anzupassen.",
+        "Attiva il puntatore per regolare queste opzioni.",
+        "Включите указатель, чтобы настроить эти параметры.",
+        "これらの項目を調整するにはポインターをオンにしてください。",
+        "이 항목을 조정하려면 포인터를 켜세요.",
+        "开启指针后才能调整这些选项。")
+    add("Preview", "Vista previa", "Prévia", "Aperçu", "Vorschau", "Anteprima", "Предпросмотр", "プレビュー", "미리보기", "预览")
+    add("Pointer", "Puntero", "Ponteiro", "Pointeur", "Zeiger", "Puntatore", "Указатель", "ポインター", "포인터", "指针")
+    add("Pointer off", "Puntero desactivado", "Ponteiro desativado", "Pointeur désactivé", "Zeiger aus", "Puntatore disattivato", "Указатель выключен", "ポインターオフ", "포인터 꺼짐", "指针已关闭")
+    add("Pointer opacity", "Opacidad del puntero", "Opacidade do ponteiro", "Opacité du pointeur", "Zeiger-Deckkraft", "Opacità del puntatore", "Непрозрачность указателя", "ポインターの不透明度", "포인터 불투명도", "指针不透明度")
+    add("Touchpad", "Touchpad", "Touchpad", "Pavé tactile", "Touchpad", "Touchpad", "Тачпад", "タッチパッド", "터치패드", "触摸板")
+    add("Sensitivity", "Sensibilidad", "Sensibilidade", "Sensibilité", "Empfindlichkeit", "Sensibilità", "Чувствительность", "感度", "감도", "灵敏度")
+    add("Scroll speed", "Velocidad de desplazamiento", "Velocidade de rolagem", "Vitesse de défilement", "Scrollgeschwindigkeit", "Velocità di scorrimento", "Скорость прокрутки", "スクロール速度", "스크롤 속도", "滚动速度")
+    add("Interface size", "Tamaño de la interfaz", "Tamanho da interface", "Taille de l'interface", "Oberflächengröße", "Dimensione interfaccia", "Размер интерфейса", "インターフェースのサイズ", "인터페이스 크기", "界面大小")
+    add("Auto", "Auto", "Auto", "Auto", "Auto", "Auto", "Авто", "自動", "자동", "自动")
+    add("Creator", "Creator", "Creator", "Creator", "Creator", "Creator", "Creator", "Creator", "Creator", "Creator")
+    add("Christmas", "Navidad", "Natal", "Noël", "Weihnachten", "Natale", "Рождество", "クリスマス", "크리스마스", "圣诞节")
+    add("Setup wizard", "Asistente de configuración", "Assistente de configuração", "Assistant de configuration", "Einrichtungsassistent", "Procedura guidata", "Мастер настройки", "セットアップウィザード", "설정 마법사", "设置向导")
+    add("Run setup again", "Ejecutar de nuevo", "Executar novamente", "Relancer", "Erneut ausführen", "Esegui di nuovo", "Запустить снова", "再実行", "다시 실행", "重新运行")
+    add("Reopens the first-launch welcome window: theme, screen size, and mouse and touchpad.",
+        "Vuelve a abrir la ventana de bienvenida: tema, tamaño de pantalla, y mouse y touchpad.",
+        "Reabre a janela de boas-vindas: tema, tamanho da tela, e mouse e touchpad.",
+        "Rouvre la fenêtre de bienvenue : thème, taille de l'écran, souris et pavé tactile.",
+        "Öffnet das Willkommensfenster erneut: Design, Bildschirmgröße sowie Maus und Touchpad.",
+        "Riapre la finestra di benvenuto: tema, dimensione schermo, mouse e touchpad.",
+        "Снова открывает окно приветствия: тема, размер экрана, мышь и тачпад.",
+        "初回起動時のようこそ画面を再度開きます：テーマ、画面サイズ、マウスとタッチパッド。",
+        "첫 실행 시의 환영 창을 다시 엽니다: 테마, 화면 크기, 마우스와 터치패드.",
+        "重新打开首次启动的欢迎窗口：主题、屏幕大小、鼠标与触摸板。")

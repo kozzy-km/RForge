@@ -404,6 +404,14 @@ pub const OPTS: &[Opt] = &[
         kind: OptKind::Bool,
     },
     Opt {
+        key: "welcome_replay",
+        cat: "Interface",
+        label: "Setup wizard",
+        desc: "Reopens the first-launch welcome window: theme, screen size, and mouse and touchpad.",
+        env: "",
+        kind: OptKind::Action { button: "Run setup again" },
+    },
+    Opt {
         key: "ui_scale",
         cat: "Interface",
         label: "Editor UI size",
@@ -1122,6 +1130,7 @@ pub fn restart_pending(o: &Opt) -> bool {
 }
 
 /// What the row shows now (the effective value, env included).
+#[derive(Debug, Clone, PartialEq)]
 pub enum Shown {
     Bool(bool),
     Choice(usize),
@@ -1521,6 +1530,27 @@ pub fn set_discord_prompt_seen(seen: bool) {
     set_bool("discord_prompt_seen", seen);
 }
 
+/// Whether the first-launch setup wizard (src/welcome.rs) has been completed or
+/// skipped. Not an `Opt`: it is bookkeeping, not a row in Settings.
+pub fn welcome_done() -> bool {
+    resolve_bool_opt(None, saved("welcome_done").as_ref(), bool_default("welcome_done"))
+}
+
+pub fn set_welcome_done(done: bool) {
+    set_bool("welcome_done", done);
+}
+
+static WELCOME_REPLAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Settings asks for the setup wizard to run again on the next frame.
+pub fn request_welcome_replay() {
+    WELCOME_REPLAY.store(true, Ordering::Relaxed);
+}
+
+pub fn take_welcome_replay() -> bool {
+    WELCOME_REPLAY.swap(false, Ordering::Relaxed)
+}
+
 /// Persisted Discord Social SDK OAuth2 tokens (`rustudio-settings.json`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DiscordTokens {
@@ -1722,13 +1752,27 @@ pub fn set_int(key: &str, v: u64) {
     }
 }
 
+/// What the row shows now (the effective value, env included).
+///
+/// Every option needs its own arm in [`shown_explicit`]. Falling through used to
+/// return `Bool(false)`, which made a row lie: the checkbox stayed unticked no
+/// matter what the setting actually was, and clicking it wrote the default back
+/// (which stores nothing), so it could never be changed.
 pub fn shown(o: &Opt) -> Shown {
-    match o.key {
+    shown_explicit(o).unwrap_or_else(|| Shown::Bool(bool_default(o.key)))
+}
+
+/// The per-option mapping. `None` means the option has no arm, which is a bug
+/// caught by `every_option_has_an_explicit_shown_arm`.
+fn shown_explicit(o: &Opt) -> Option<Shown> {
+    Some(match o.key {
         "language" => Shown::Choice(language_choice_index()),
         "perf_overlay" => Shown::Bool(perf_overlay_enabled()),
         "mobile_floating_windows" => Shown::Bool(mobile_floating_windows()),
         "editor_joystick" => Shown::Bool(joystick_enabled()),
         "show_view_selector" => Shown::Bool(show_view_selector()),
+        "ui_animations" => Shown::Bool(ui_animations()),
+        "welcome_replay" => Shown::Action,
         "ui_scale" => Shown::Choice(ui_scale_choice_index()),
         "virtual_mouse" => Shown::Bool(virtual_mouse_enabled()),
         "virtual_mouse_sensitivity" => Shown::Choice(performance_choice("virtual_mouse_sensitivity")),
@@ -1761,8 +1805,8 @@ pub fn shown(o: &Opt) -> Shown {
         "autosave_interval_secs" => Shown::Int(autosave_interval_secs()),
         "update_check" => Shown::Bool(update_check()),
         "local_assets" => Shown::Path(local_assets().map(|p| p.display().to_string()).unwrap_or_default()),
-        _ => Shown::Bool(false),
-    }
+        _ => return None,
+    })
 }
 
 /// Greyed and disabled because another option makes it meaningless (spin guard
@@ -1796,7 +1840,8 @@ pub fn bool_default(key: &str) -> bool {
         | "virtual_mouse"
         | "virtual_mouse_natural_scroll"
         | "discord_rpc"
-        | "discord_prompt_seen" => false,
+        | "discord_prompt_seen"
+        | "welcome_done" => false,
         "mobile_floating_windows" | "editor_joystick" => cfg!(target_os = "android"),
         _ => true,
     }
@@ -2075,6 +2120,46 @@ mod tests {
                 (kind, _) => panic!("shown({}) mismatched kind {:?}", o.key, kind),
             }
         }
+    }
+
+    /// The kind check above only compares variants, so a Bool option missing its
+    /// own `shown()` arm still passed it while the row silently showed `false`
+    /// forever: the checkbox could never be ticked, and clicking it wrote the
+    /// default back, which stores nothing. This catches that without touching
+    /// the shared store, so it cannot race the tests that do.
+    #[test]
+    fn every_option_has_an_explicit_shown_arm() {
+        for o in OPTS {
+            assert!(
+                shown_explicit(o).is_some(),
+                "option {:?} has no `shown()` arm, so its row would show a default \
+                 instead of its real value and its checkbox could never change",
+                o.key
+            );
+        }
+    }
+
+    /// Animations are on unless the user turns them off.
+    #[test]
+    fn interface_animations_default_on_and_toggle_both_ways() {
+        if env("RUSTUDIO_ANIMATIONS").is_some() {
+            return;
+        }
+        let before = saved("ui_animations");
+        assert!(bool_default("ui_animations"));
+
+        set_bool("ui_animations", false);
+        assert!(!ui_animations());
+        assert_eq!(shown(opt("ui_animations")), Shown::Bool(false));
+        assert_eq!(saved("ui_animations"), Some(json!(false)));
+
+        set_bool("ui_animations", true);
+        assert!(ui_animations());
+        assert_eq!(shown(opt("ui_animations")), Shown::Bool(true));
+        // Back to the default: nothing is stored.
+        assert_eq!(saved("ui_animations"), None);
+
+        set("ui_animations", before);
     }
 
     #[test]

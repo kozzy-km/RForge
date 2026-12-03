@@ -2169,6 +2169,10 @@ impl Dialog {
                     if !disabled && bresp.clicked() && o.key == "virtual_mouse_reset_layout" {
                         rs::request_virtual_mouse_reset();
                     }
+                    if !disabled && bresp.clicked() && o.key == "welcome_replay" {
+                        rs::set_welcome_done(false);
+                        rs::request_welcome_replay();
+                    }
                 }
                 _ => {}
             }
