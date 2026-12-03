@@ -4,7 +4,7 @@
 # the NativeActivity with android.app.lib_name = rustudio_android, the
 # config_changes list that keeps the activity alive across rotation, locale
 # and density changes, minSdkVersion 21 / targetSdkVersion 33).
-icon: ../../assets/icons/rustudio-512.png
+icon: ../../assets/icons/rforge-512.png
 
 android:
   manifest:

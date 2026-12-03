@@ -81,6 +81,35 @@ pub struct BrickPopup {
     pub origin: Pos2,
     pub opened_frame: u64,
     pub hovered: Option<u16>,
+    /// A move drag is in progress (started on empty background, not on a cell).
+    moving: bool,
+}
+
+impl BrickPopup {
+    /// Opens the popup for `prop` with its top left at `origin` (screen space).
+    /// The drag state starts idle; callers never set it themselves.
+    pub fn new(prop: impl Into<String>, origin: Pos2, opened_frame: u64) -> Self {
+        Self {
+            prop: prop.into(),
+            origin,
+            opened_frame,
+            hovered: None,
+            moving: false,
+        }
+    }
+}
+
+/// True when `p` is on a colour cell or the More Colors button, i.e. a press
+/// there means "pick", not "move the popup". Takes the cell list the draw loop
+/// already built, so hit-testing allocates nothing extra.
+fn on_brick_control(p: Pos2, rect_min: Pos2, cells: &[(u16, Vec2)]) -> bool {
+    if more_colors_rect(rect_min).contains(p) {
+        return true;
+    }
+    cells.iter().any(|(_, off)| {
+        let c = rect_min + *off;
+        (p - c).length() < HEX_R * 0.95
+    })
 }
 
 /// Where the popup is drawn: under its cell, kept on screen.
@@ -132,7 +161,8 @@ pub fn brick_popup_ui(ctx: &egui::Context, pop: &mut BrickPopup, current: Option
             pop.hovered = None;
             let cur = current.map(|b| b as u16);
             let mut ring_drawn = false;
-            for (n, off) in popup_cells() {
+            let cells = popup_cells();
+            for &(n, off) in &cells {
                 let c = rect.min + off;
                 let rgb = rgb_of(n);
                 let fill = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
@@ -156,7 +186,29 @@ pub fn brick_popup_ui(ctx: &egui::Context, pop: &mut BrickPopup, current: Option
             painter.rect_filled(mr, 5.0, if mr_hover { pal.pill_hover } else { pal.pill_bg });
             painter.rect_stroke(mr, 5.0, Stroke::new(1.0, pal.border_subtle), egui::StrokeKind::Inside);
             painter.text(mr.center(), egui::Align2::CENTER_CENTER, "More Colors", FontId::proportional(UI_FONT), pal.text);
-            if resp.clicked() {
+            // Drag the popup by any empty background, so it can be moved out of
+            // the way of whatever it is covering. A press on a cell still picks.
+            push_modal_direct_drag(ctx, rect);
+            if resp.drag_started() {
+                pop.moving = resp
+                    .interact_pointer_pos()
+                    .is_some_and(|p| !on_brick_control(p, rect.min, &cells));
+            }
+            if !resp.is_pointer_button_down_on() {
+                pop.moving = false;
+            }
+            if pop.moving && resp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                pop.origin += resp.drag_delta();
+                let s = ui.ctx().content_rect();
+                pop.origin.x = pop.origin.x.clamp(s.min.x, (s.max.x - POPUP_SIZE.x).max(s.min.x));
+                pop.origin.y = pop.origin.y.clamp(s.min.y, (s.max.y - POPUP_SIZE.y).max(s.min.y));
+            } else if resp.hovered()
+                && hover.is_some_and(|h| !on_brick_control(h, rect.min, &cells))
+            {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+            if resp.clicked() && !pop.moving {
                 if let Some(n) = pop.hovered {
                     if let Some(b) = BrickColor::from_number(n) {
                         out = BrickPick::Picked(b);
@@ -268,6 +320,10 @@ pub struct ColorDialog {
     pick_at: Option<Pos2>,
     texture: Option<egui::TextureHandle>,
     pub opened_frame: u64,
+    /// Where the user dragged the dialog to (body origin). `None` = centred.
+    /// Kept for as long as the dialog is open, so it stays put while you compare
+    /// the colour against whatever is behind it.
+    pos: Option<Pos2>,
 }
 
 pub enum DialogOut {
@@ -289,6 +345,7 @@ impl ColorDialog {
             pick_at: None,
             texture: None,
             opened_frame: frame,
+            pos: None,
         }
     }
 
@@ -359,10 +416,23 @@ pub fn dialog_origin(ctx: &egui::Context) -> Pos2 {
     Pos2::new(x, y)
 }
 
+/// Keeps a dragged dialog fully on screen. The title bar must stay reachable,
+/// so the top edge is allowed no higher than the content rect's top.
+fn clamp_dialog_origin(o: Pos2, screen: Rect) -> Pos2 {
+    let full_h = DIALOG_SIZE.y + TITLE_H;
+    let max_x = (screen.max.x - DIALOG_SIZE.x).max(screen.min.x);
+    let max_y = (screen.max.y - full_h + TITLE_H).max(screen.min.y + TITLE_H);
+    Pos2::new(
+        o.x.clamp(screen.min.x, max_x),
+        o.y.clamp(screen.min.y + TITLE_H, max_y),
+    )
+}
+
 /// Draws the Select Color dialog (modal); what changed.
 pub fn color_dialog_ui(ctx: &egui::Context, d: &mut ColorDialog, custom: &mut [Option<[u8; 3]>; 16], frame: u64) -> DialogOut {
     let mut out = DialogOut::None;
-    let o = dialog_origin(ctx);
+    let screen = ctx.content_rect();
+    let o = clamp_dialog_origin(d.pos.unwrap_or_else(|| dialog_origin(ctx)), screen);
     let tex = d.field_texture(ctx);
     // A screen pick in flight: the screenshot arrives a frame later.
     if let Some(at) = d.pick_at {
@@ -416,6 +486,42 @@ pub fn color_dialog_ui(ctx: &egui::Context, d: &mut ColorDialog, custom: &mut [O
             if close_resp.clicked() {
                 out = DialogOut::Cancel;
             }
+
+            // ---- Drag the dialog by its title bar ----
+            // Registered after the background allocation so it wins the hit test,
+            // and kept clear of the close button so dragging never closes it.
+            let grip = Rect::from_min_max(
+                title.min,
+                Pos2::new(close.min.x - 4.0, title.max.y),
+            );
+            // On Android a drag that starts on a modal is otherwise routed as a
+            // scroll; this marks the strip as a direct-drag surface.
+            push_modal_direct_drag(ctx, grip);
+            let drag_resp = ui.interact(grip, ui.id().with("title_drag"), Sense::click_and_drag());
+            if drag_resp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                let moved = clamp_dialog_origin(o + drag_resp.drag_delta(), screen);
+                d.pos = Some(moved);
+            } else if drag_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+            // A grip so the affordance is discoverable, brightening while hovered
+            // or dragged. Three short bars, like a window's move handle.
+            let grip_t = crate::motion::hover(
+                ui.ctx(),
+                drag_resp.id.with("grip_h"),
+                drag_resp.hovered() || drag_resp.dragged(),
+            );
+            let gx = title.min.x + 12.0;
+            for i in 0..3 {
+                let y = title.center().y - 3.0 + i as f32 * 3.0;
+                p.hline(
+                    (gx..=gx + 9.0),
+                    y,
+                    Stroke::new(1.0, crate::motion::mix(pal.border_strong, pal.text_muted, grip_t)),
+                );
+            }
+            drag_resp.clone().on_hover_text(rustudio_core::i18n::t("Drag to move"));
             p.rect_stroke(full, 8.0, Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
             let font = FontId::proportional(UI_FONT);
             p.text(o + Vec2::new(11.0, 18.0), egui::Align2::LEFT_CENTER, "Basic colors", font.clone(), pal.text);

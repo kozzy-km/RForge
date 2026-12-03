@@ -66,6 +66,11 @@ jobs:
             /tmp/java-check/com/rustudioreforge/androidapp/*.class
           ls -lh /tmp/dex-check/classes.dex
 
+      # The logo is referenced from Rust embeds, build.rs, the Android manifest
+      # and three packaging scripts. Nothing else checks that they still agree.
+      - name: Brand asset references
+        run: python3 tools/brand/check_assets.py
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -134,6 +139,19 @@ jobs:
           set -o pipefail
           if ! cargo test --locked --lib motion:: 2>&1 | tee /tmp/cargo-motion.log; then
             python3 tools/ci/annotate-errors.py /tmp/cargo-motion.log
+            exit 1
+          fi
+
+      # The brand marks must stay tintable (white ink, transparent background)
+      # and the app icon opaque, or a mark vanishes on one of the two themes.
+      - name: Brand mark unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: |
+          set -o pipefail
+          if ! cargo test --locked --lib icons:: 2>&1 | tee /tmp/cargo-icons.log; then
+            python3 tools/ci/annotate-errors.py /tmp/cargo-icons.log
             exit 1
           fi
 

@@ -33,18 +33,21 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use egui::{Color32, Context, Id, Rect};
+use egui::{Color32, Context, Id, Pos2, Rect};
 
 /// Hover / focus feedback: the fastest tier, so it never feels laggy.
-pub const HOVER: f32 = 0.11;
+pub const HOVER: f32 = 0.13;
 /// Press feedback and small state flips.
-pub const PRESS: f32 = 0.09;
+pub const PRESS: f32 = 0.10;
 /// Cards, tabs, rows: a touch slower so the movement is readable.
-pub const CARD: f32 = 0.16;
-/// Windows, modals, panels appearing.
-pub const WINDOW: f32 = 0.22;
+pub const CARD: f32 = 0.20;
+/// Panels collapsing/expanding, rails, dock chrome.
+pub const PANEL: f32 = 0.26;
+/// Windows, modals, panels appearing. Long enough to read the travel, short
+/// enough that the window is usable before you notice the wait.
+pub const WINDOW: f32 = 0.30;
 /// The startup entrance, the one place a longer beat is welcome.
-pub const ENTER: f32 = 0.42;
+pub const ENTER: f32 = 0.55;
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 
@@ -73,12 +76,26 @@ fn out_cubic(t: f32) -> f32 {
     1.0 - u * u * u
 }
 
-/// Ease-out with a ~2% overshoot, for entrances only. Subtle on purpose.
+/// Ease-out with a small overshoot, for entrances. Peaks around 1.02.
 fn out_back(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     let u = t - 1.0;
     let s = 0.9;
     1.0 + (s + 1.0) * u * u * u + s * u * u
+}
+
+/// Ease-out with a livelier overshoot (peaks around 1.10). This is what makes a
+/// window or panel read as "springing into place" instead of just fading up.
+fn out_spring(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let u = t - 1.0;
+    let s = 1.9;
+    1.0 + (s + 1.0) * u * u * u + s * u * u
+}
+
+/// The springy curve applied to an already-normalised progress (0..1).
+pub fn spring(t: f32) -> f32 {
+    out_spring(t)
 }
 
 /// Animate towards `target` over `secs`. Returns `target` instantly when motion
@@ -112,6 +129,24 @@ pub fn press(ctx: &Context, id: Id, pressed: bool) -> f32 {
 /// Slight overshoot on the way in, plain ease on the way out.
 pub fn presence(ctx: &Context, id: Id, open: bool) -> f32 {
     bool_eased(ctx, id, open, WINDOW, out_back)
+}
+
+/// Like [`presence`] but springier: for windows and panels, where the overshoot
+/// is what makes the movement noticeable.
+pub fn spring_presence(ctx: &Context, id: Id, open: bool) -> f32 {
+    bool_eased(ctx, id, open, WINDOW, out_spring)
+}
+
+/// A state flip over `secs` with the springy curve (collapse/expand, rail moves).
+pub fn spring_value(ctx: &Context, id: Id, on: bool, secs: f32) -> f32 {
+    bool_eased(ctx, id, on, secs, out_spring)
+}
+
+/// A plain eased state flip over `secs`, honouring the motion switch. Use this
+/// instead of calling `ctx.animate_bool_with_time` directly, so the user's
+/// "Interface animations" setting actually reaches every animated surface.
+pub fn flip(ctx: &Context, id: Id, on: bool, secs: f32) -> f32 {
+    bool_eased(ctx, id, on, secs, out_cubic)
 }
 
 /// Ease-out cubic applied to an already-normalised progress (0..1).
@@ -155,8 +190,43 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Multiply a colour's alpha, for fades.
+/// Scale a colour's opacity by `t`, preserving its hue.
+///
+/// `Color32` stores **premultiplied** alpha, so multiplying all four channels is
+/// exactly an opacity change: the unmultiplied colour underneath is untouched.
+/// That makes this the right tool both for fading something in over time and for
+/// a fixed translucent wash or glow (`fade(pal.accent_hero, 0.08)`).
+///
+/// Do not rebuild the colour with `from_rgba_unmultiplied(c.r(), ..)`: `r()`/`g()`/
+/// `b()` are already premultiplied, so that would multiply the alpha in twice and
+/// come out visibly too dark.
 pub fn fade(c: Color32, t: f32) -> Color32 {
     c.gamma_multiply(t.clamp(0.0, 1.0))
+}
+
+/// One exponential-chase step of `shown` toward `target`, where `tau` is the
+/// time constant in seconds (smaller = snappier). Frame-rate independent: the
+/// result depends on elapsed time, not on how many frames covered it, so a
+/// 120 Hz phone and a 30 Hz one sweep at the same speed.
+///
+/// Use this for values that arrive in bursts (download counters, byte totals)
+/// where [`value`]'s fixed-duration tween would restart on every update.
+pub fn chase(shown: f32, target: f32, dt: f32, tau: f32) -> f32 {
+    if !enabled() || tau <= 0.0 {
+        return target;
+    }
+    let k = 1.0 - (-dt.clamp(0.0, 0.1) / tau).exp();
+    let next = shown + (target - shown) * k;
+    // Snap the last sliver so a bar reaches exactly 100% instead of crawling.
+    if (target - next).abs() < 0.0005 { target } else { next }
+}
+
+/// Smoothstepped ping-pong in 0..1 at `speed` cycles per second, for
+/// indeterminate progress: a pill that slows at each end instead of snapping
+/// back. Pure function of time, so it holds no state.
+pub fn pingpong(time: f32, speed: f32) -> f32 {
+    let phase = ((time * speed).rem_euclid(2.0) - 1.0).abs();
+    phase * phase * (3.0 - 2.0 * phase)
 }
 
 /// Raise a rect by `px` as `t` goes 0 -> 1 (the card "lift" on hover).
@@ -174,23 +244,61 @@ pub fn scale(r: Rect, s: f32) -> Rect {
     Rect::from_center_size(r.center(), r.size() * s)
 }
 
-/// A press "squeeze": 1.0 resting, slightly smaller while pressed.
-pub fn press_scale(pressed: f32) -> f32 {
-    1.0 - 0.035 * pressed.clamp(0.0, 1.0)
+/// Scale a rect about an arbitrary anchor, so a window can shrink towards the
+/// rail it is minimizing to instead of towards its own centre.
+pub fn scale_about(r: Rect, s: f32, anchor: Pos2) -> Rect {
+    let s = s.max(0.0);
+    Rect::from_min_max(
+        anchor + (r.min - anchor) * s,
+        anchor + (r.max - anchor) * s,
+    )
 }
 
-/// Entrance scale paired with [`presence`]: starts a hair small, settles at 1.
+/// A press "squeeze": 1.0 resting, visibly smaller while pressed. Deep enough
+/// to read on a phone, where there is no cursor to confirm the hit.
+pub fn press_scale(pressed: f32) -> f32 {
+    1.0 - 0.09 * pressed.clamp(0.0, 1.0)
+}
+
+/// Entrance scale paired with [`spring_presence`]: starts clearly small and
+/// springs past 1.0 before settling, which is what makes an opening window
+/// noticeable rather than a plain fade.
 pub fn presence_scale(t: f32) -> f32 {
-    0.97 + 0.03 * t.clamp(0.0, 1.0)
+    0.90 + 0.10 * t
+}
+
+/// A drop shadow that grows with `t`, for lifted cards and focused windows.
+/// Returns `None` at rest so callers add no shape at all when nothing moved.
+pub fn shadow(r: Rect, t: f32, radius: u8, color: Color32) -> Option<egui::epaint::RectShape> {
+    let t = t.clamp(0.0, 1.0);
+    if t <= 0.001 {
+        return None;
+    }
+    let s = egui::epaint::Shadow {
+        offset: [0, (2.0 + 6.0 * t) as i8],
+        blur: (4.0 + 18.0 * t) as u8,
+        spread: 0,
+        color: fade(color, t),
+    };
+    Some(s.as_shape(r, egui::CornerRadius::same(radius)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Tests that read or flip the global motion toggle take this lock: cargo
+    /// runs tests in parallel threads, so the passthrough test could otherwise
+    /// disable motion underneath a running animation test and flake it.
+    static TOGGLE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn toggle_guard() -> std::sync::MutexGuard<'static, ()> {
+        TOGGLE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn easing_endpoints_are_exact() {
-        for f in [out_cubic, out_back] {
+        for f in [out_cubic, out_back, out_spring] {
             assert!((f(0.0) - 0.0).abs() < 1e-6, "start");
             assert!((f(1.0) - 1.0).abs() < 1e-6, "end");
         }
@@ -206,6 +314,40 @@ mod tests {
     fn overshoot_is_subtle() {
         let peak = (0..=100).map(|i| out_back(i as f32 / 100.0)).fold(0.0_f32, f32::max);
         assert!(peak > 1.0 && peak < 1.05, "peak {peak}");
+    }
+
+    #[test]
+    fn spring_overshoots_more_than_the_soft_entrance() {
+        let peak = |f: fn(f32) -> f32| {
+            (0..=200).map(|i| f(i as f32 / 200.0)).fold(0.0_f32, f32::max)
+        };
+        let soft = peak(out_back);
+        let lively = peak(out_spring);
+        assert!(lively > soft, "spring {lively} should beat soft {soft}");
+        // Noticeable, but not a cartoon bounce.
+        assert!(lively > 1.06 && lively < 1.16, "spring peak {lively}");
+        assert!((out_spring(1.0) - 1.0).abs() < 1e-6, "must settle exactly");
+    }
+
+    #[test]
+    fn scale_about_keeps_the_anchor_fixed() {
+        let r = Rect::from_min_max(egui::pos2(10.0, 20.0), egui::pos2(110.0, 220.0));
+        let anchor = r.min;
+        let shrunk = scale_about(r, 0.5, anchor);
+        assert_eq!(shrunk.min, anchor, "anchor corner must not move");
+        assert_eq!(shrunk.size(), r.size() * 0.5);
+        assert_eq!(scale_about(r, 1.0, anchor), r);
+        // Collapsing to nothing lands exactly on the anchor.
+        let zero = scale_about(r, 0.0, r.max);
+        assert_eq!(zero.min, r.max);
+        assert_eq!(zero.max, r.max);
+    }
+
+    #[test]
+    fn shadow_is_absent_at_rest() {
+        let r = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
+        assert!(shadow(r, 0.0, 8, Color32::BLACK).is_none());
+        assert!(shadow(r, 1.0, 8, Color32::BLACK).is_some());
     }
 
     #[test]
@@ -229,6 +371,7 @@ mod tests {
 
     #[test]
     fn disabled_motion_is_a_passthrough() {
+        let _guard = toggle_guard();
         let was = enabled();
         ENABLED.store(false, Ordering::Relaxed);
         let ctx = Context::default();
@@ -237,6 +380,69 @@ mod tests {
         assert_eq!(hover(&ctx, Id::new("m"), false), 0.0);
         assert_eq!(presence(&ctx, Id::new("m"), true), 1.0);
         assert_eq!(widget_animation_time(), 0.0);
+        assert_eq!(chase(0.1, 0.9, 0.016, WINDOW), 0.9, "no easing when off");
         ENABLED.store(was, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn chase_moves_toward_target_without_overshoot() {
+        let _guard = toggle_guard();
+        let mut v = 0.0;
+        for _ in 0..300 {
+            let next = chase(v, 1.0, 1.0 / 60.0, 0.22);
+            assert!(next >= v && next <= 1.0, "monotonic and bounded: {v} -> {next}");
+            v = next;
+        }
+        assert_eq!(v, 1.0, "settles exactly on the target");
+    }
+
+    #[test]
+    fn chase_is_frame_rate_independent() {
+        let _guard = toggle_guard();
+        // One long frame and five short ones covering the same 0.1 s must land
+        // in the same place, or the meter would speed up on faster devices.
+        let one = chase(0.0, 1.0, 0.1, 0.22);
+        let mut many = 0.0;
+        for _ in 0..5 {
+            many = chase(many, 1.0, 0.02, 0.22);
+        }
+        assert!((one - many).abs() < 0.001, "{one} vs {many}");
+    }
+
+    #[test]
+    fn chase_snaps_the_final_sliver_and_honours_the_toggle() {
+        let _guard = toggle_guard();
+        assert_eq!(chase(0.9999, 1.0, 0.0, 0.22), 1.0);
+        assert_eq!(chase(0.4, 0.4, 0.016, 0.22), 0.4);
+        assert_eq!(chase(0.1, 0.9, 0.016, 0.0), 0.9, "zero tau is instant");
+    }
+
+    #[test]
+    fn pingpong_stays_in_range_and_reverses() {
+        for i in 0..400 {
+            let v = pingpong(i as f32 * 0.017, 0.85);
+            assert!((0.0..=1.0).contains(&v), "out of range: {v}");
+        }
+        assert!(pingpong(0.0, 0.85) > 0.99);
+        assert!(pingpong(1.0 / 0.85, 0.85) < 0.01);
+        // Negative time must not produce a negative fraction.
+        assert!((0.0..=1.0).contains(&pingpong(-3.7, 0.85)));
+    }
+
+    #[test]
+    fn fade_scales_opacity_without_shifting_hue() {
+        // Color32 is premultiplied, so the check is on the *unmultiplied* colour:
+        // halving the opacity must not change the hue underneath.
+        let c = Color32::from_rgb(10, 20, 30);
+        let half = fade(c, 0.5);
+        assert_eq!(half.a(), 128);
+        let un = half.to_srgba_unmultiplied();
+        assert_eq!([un[0], un[1], un[2]], [10, 20, 30]);
+        assert_eq!(fade(c, 0.0), Color32::TRANSPARENT);
+        assert_eq!(fade(c, 1.0), c);
+        assert_eq!(fade(c, 2.0), c, "clamped, never brightens");
+        // Already-translucent colours scale from their own alpha, not from opaque.
+        let wash = fade(c, 0.5);
+        assert_eq!(fade(wash, 0.5).a(), 64);
     }
 }

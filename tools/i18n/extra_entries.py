@@ -726,3 +726,4 @@ def register(add):
         "初回起動時のようこそ画面を再度開きます：テーマ、画面サイズ、マウスとタッチパッド。",
         "첫 실행 시의 환영 창을 다시 엽니다: 테마, 화면 크기, 마우스와 터치패드.",
         "重新打开首次启动的欢迎窗口：主题、屏幕大小、鼠标与触摸板。")
+    add("Drag to move", "Arrastra para mover", "Arraste para mover", "Glisser pour déplacer", "Zum Verschieben ziehen", "Trascina per spostare", "Перетащите, чтобы переместить", "ドラッグして移動", "드래그하여 이동", "拖动以移动")

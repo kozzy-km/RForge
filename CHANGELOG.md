@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Fixed
+- **The colour pickers could not be moved.** Opening a Frame's BackgroundColor
+  showed a Select Color dialog pinned to the centre of the screen, covering the
+  very part you were trying to preview, with no way to shift it. The dialog now
+  drags by its title bar (with a grip and a "Drag to move" hint), remembers where
+  you put it while it stays open, and is clamped so the title bar can never leave
+  the screen. The BrickColor honeycomb popup is draggable too, by any empty
+  background; pressing a colour cell still picks that colour, and dragging it no
+  longer dismisses the popup. Both register as direct-drag surfaces so Android
+  routes the gesture as a drag instead of a scroll.
 - **Interface animations could not be turned on or off.** The Settings row was
   wired to the option but `shown()` had no arm for `ui_animations`, so it fell
   through to a catch-all that always reported `false`. The checkbox therefore
@@ -34,6 +43,36 @@
   traces a figure-eight while the cursor answers at the chosen sensitivity, with
   tap ripples and a two-finger scroll phase. No textures, no retained meshes.
   Reopen it any time from **Settings > Interface > Setup wizard > Run setup again**.
+- **Full-screen Android boot screen.** The pre-launch update and asset download
+  screen no longer floats a small card in the middle of the display: it owns the
+  whole viewport, with the RForge crab mark springing in over a slow breathing
+  glow, the wordmark under it, and a rotating arc while the amount of work is
+  still unknown. The download meter is new: a pill track with a glossy fill,
+  flowing diagonal stripes, a shimmer sweep, a glowing leading edge and a live
+  percentage. It chases the real progress exponentially instead of snapping, so
+  bursty package counters read as one smooth sweep, at a speed that does not
+  depend on the device's frame rate.
+- **RForge brand art** replaces the old Rustudio logo everywhere. Three marks,
+  generated from `assets/brand/*.jpg` by `tools/brand/build_assets.py`: the crab
+  isotype (app icon, boot screen, About), the RF monogram (Start Page and the
+  Studio menu bar, where the crab is too detailed to read at 18 px) and the
+  wordmark (boot screen, README banner). In-app marks are stored white with alpha
+  and tinted to the active theme's text colour, so one asset works on both the
+  dark and light themes; the native window icon and the installed desktop icons
+  use the opaque plate version. The 1.5% alternate splash logo is gone.
+
+### Changed
+- **Studio micro-animations are now actually noticeable.** The motion tiers were
+  retuned and a spring curve added, and the floating windows use it: they grow
+  from 90% and rise 18 px on open with a slight overshoot, collapse and expand
+  over a readable beat, and the focused one sits on a shadow that grows with
+  focus. Minimizing or closing now plays an exit animation, the title strip
+  shrinking towards the rail edge it came from instead of vanishing. Ribbon tools
+  lift and squeeze under the finger with an accent bloom, the top-row icon
+  buttons wash, lift and tint their glyph, and all three edge rails animate their
+  restore chips. Every one of these goes through `src/motion.rs`, so the
+  **Interface animations** switch turns the whole layer off; the floating windows
+  previously animated even with it disabled.
 
 ## Unreleased
 

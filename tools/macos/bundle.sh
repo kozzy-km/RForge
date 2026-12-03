@@ -54,9 +54,9 @@ ICONSET="$OUT/rustudio.iconset"
 rm -rf "$ICONSET"
 mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
-    cp "assets/icons/rustudio-$s.png" "$ICONSET/icon_${s}x${s}.png"
+    cp "assets/icons/rforge-$s.png" "$ICONSET/icon_${s}x${s}.png"
     d=$((s * 2))
-    cp "assets/icons/rustudio-$d.png" "$ICONSET/icon_${s}x${s}@2x.png"
+    cp "assets/icons/rforge-$d.png" "$ICONSET/icon_${s}x${s}@2x.png"
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/rustudio.icns"
 rm -rf "$ICONSET"

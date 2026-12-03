@@ -23,7 +23,7 @@
 use std::collections::HashMap;
 
 use egui::{
-    Align2, CornerRadius, CursorIcon, FontId, Id, Order, Pos2, Rect, Sense, Stroke,
+    Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Order, Pos2, Rect, Sense, Stroke,
     StrokeKind, UiBuilder, Vec2,
 };
 use serde::{Deserialize, Serialize};
@@ -55,15 +55,10 @@ const WINDOW_CORNER_RADIUS: u8 = 6;
 const PLACEMENT_MARGIN: f32 = 10.0;
 const PLACEMENT_GAP: f32 = 8.0;
 /// Fast ease-out cubic animation duration (155ms) for window appear and collapse/expand.
-const WINDOW_ANIM_SECS: f32 = 0.155;
+const WINDOW_ANIM_SECS: f32 = crate::motion::WINDOW;
 /// Fast ease-out cubic animation duration (145ms) for focus border/chrome transitions.
-const FOCUS_ANIM_SECS: f32 = 0.145;
+const FOCUS_ANIM_SECS: f32 = crate::motion::HOVER;
 
-#[inline]
-fn ease_out_cubic(t: f32) -> f32 {
-    let inv = 1.0 - t.clamp(0.0, 1.0);
-    1.0 - inv * inv * inv
-}
 
 #[inline]
 fn lerp_color(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
@@ -590,8 +585,21 @@ fn overlap_area(candidate: Rect, others: &[Rect]) -> f32 {
 
 /// Manages all touch-friendly floating editor windows inside the main viewport.
 #[derive(Debug, Clone)]
+/// A window that just minimized or closed, kept for a fraction of a second so
+/// it can shrink towards its rail instead of vanishing between two frames.
+/// Only chrome is drawn (no body), so this costs one rect and one label.
+struct ExitAnim {
+    rect: Rect,
+    title: String,
+    /// Where it is heading: the rail edge it minimized to, or its own centre
+    /// when it was simply closed.
+    anchor: Pos2,
+    at: std::time::Instant,
+}
+
 pub struct MobileWindowManager {
     windows: Vec<FloatingWindowState>,
+    exiting: Vec<ExitAnim>,
     next_z: u64,
     touch_mode: bool,
     title_press: HashMap<String, TitlePressState>,
@@ -616,6 +624,7 @@ impl MobileWindowManager {
     pub fn new() -> Self {
         Self {
             windows: Vec::new(),
+            exiting: Vec::new(),
             next_z: 1,
             touch_mode: cfg!(target_os = "android"),
             title_press: HashMap::new(),
@@ -968,6 +977,52 @@ impl MobileWindowManager {
         mgr
     }
 
+    /// Draws windows that just minimized or closed: a shrinking, fading title
+    /// strip travelling towards the rail. Chrome only, so it is one rect and one
+    /// label per exiting window, and it stops requesting frames once settled.
+    fn paint_exiting(&mut self, ctx: &egui::Context) {
+        const EXIT_SECS: f32 = 0.24;
+        if self.exiting.is_empty() {
+            return;
+        }
+        let pal = crate::studio_ui::theme::current();
+        let title_h = self.current_title_bar_height();
+        let font = FontId::proportional(if self.touch_mode { 13.5 } else { 12.5 });
+        self.exiting.retain(|e| {
+            let elapsed = e.at.elapsed().as_secs_f32();
+            if !crate::motion::settling(elapsed, EXIT_SECS) {
+                return false;
+            }
+            let t = crate::motion::ease_out(elapsed / EXIT_SECS);
+            let strip = Rect::from_min_size(e.rect.min, Vec2::new(e.rect.width(), title_h));
+            let r = crate::motion::scale_about(strip, 1.0 - 0.55 * t, e.anchor);
+            let layer = egui::LayerId::new(Order::Middle, Id::new(("mw_exit", &e.title)));
+            let p = ctx.layer_painter(layer);
+            let a = 1.0 - t;
+            p.rect_filled(r, CornerRadius::same(WINDOW_CORNER_RADIUS), crate::motion::fade(pal.bar, a));
+            p.rect_stroke(
+                r,
+                CornerRadius::same(WINDOW_CORNER_RADIUS),
+                Stroke::new(1.0, crate::motion::fade(pal.border, a)),
+                StrokeKind::Inside,
+            );
+            if r.width() > 40.0 {
+                let clip = p.with_clip_rect(r.shrink(6.0));
+                clip.text(
+                    Pos2::new(r.min.x + 10.0, r.center().y),
+                    Align2::LEFT_CENTER,
+                    rustudio_core::i18n::t(&e.title),
+                    font.clone(),
+                    crate::motion::fade(pal.text_muted, a),
+                );
+            }
+            true
+        });
+        if !self.exiting.is_empty() {
+            ctx.request_repaint();
+        }
+    }
+
     /// Renders all floating windows on `egui::Order::Middle` inside `bounds`,
     /// handling dragging, tap-to-collapse, resizing, focus promotion, Dock-back,
     /// and Close.
@@ -979,6 +1034,7 @@ impl MobileWindowManager {
         mut render_body: impl FnMut(&mut egui::Ui, &mut Tab),
     ) -> Vec<MobileWindowAction> {
         self.clamp_all(bounds);
+        self.paint_exiting(ctx);
         if self.windows.is_empty() {
             return Vec::new();
         }
@@ -1020,42 +1076,56 @@ impl MobileWindowManager {
             let base_pos = Pos2::new(self.windows[idx].pos[0], self.windows[idx].pos[1]);
             let tab_copy = self.windows[idx].tab;
 
-            // Zero-idle-repaint 155ms ease-out cubic entrance, collapse/expand, and focus transitions.
+            // Entrance, collapse/expand and focus transitions. Zero repaints once
+            // settled: egui only asks for frames while a value is still moving.
             let appear_id = Id::new(("mw_appear", &win_id));
             if let Some(pos_idx) = self.newly_opened.iter().position(|x| x == &win_id) {
                 self.newly_opened.swap_remove(pos_idx);
-                let _ = ctx.animate_bool_with_time(appear_id, false, 0.0);
+                // Seed the animation at "absent" so a reopened window replays its
+                // entrance instead of snapping in at the previous window's value.
+                if crate::motion::enabled() {
+                    let _ = ctx.animate_bool_with_time(appear_id, false, 0.0);
+                }
             }
-            let appear_t = ctx.animate_bool_with_time(appear_id, true, WINDOW_ANIM_SECS);
-            let appear_ease = ease_out_cubic(appear_t);
+            // Springy, and routed through `motion` so the Interface animations
+            // switch actually reaches these windows (they used to animate even
+            // with motion turned off).
+            let appear_t = crate::motion::spring_value(ctx, appear_id, true, WINDOW_ANIM_SECS);
+            let appear_ease = appear_t.clamp(0.0, 1.0);
 
-            let expand_t = ctx.animate_bool_with_time(
+            let expand_t = crate::motion::spring_value(
+                ctx,
                 Id::new(("mw_expand", &win_id)),
                 !collapsed,
-                WINDOW_ANIM_SECS,
+                crate::motion::PANEL,
             );
-            let expand_ease = ease_out_cubic(expand_t);
-            let focus_ease = ease_out_cubic(ctx.animate_bool_with_time(
+            // The spring may pass 1.0 (a lively settle) or dip below 0 on the way
+            // down; clamp so a size can never go negative.
+            let expand_ease = expand_t.clamp(0.0, 1.08);
+            let focus_ease = crate::motion::flip(
+                ctx,
                 Id::new(("mw_focus", &win_id)),
                 is_focused,
                 FOCUS_ANIM_SECS,
-            ));
+            );
 
-            let vis_size = if expand_t <= 0.0 {
-                collapsed_sz
-            } else if expand_t >= 1.0 {
-                expanded_size
-            } else {
-                Vec2::new(
-                    collapsed_sz.x + (expanded_size.x - collapsed_sz.x) * expand_ease,
-                    collapsed_sz.y + (expanded_size.y - collapsed_sz.y) * expand_ease,
-                )
-            };
-            let pos = if appear_t < 1.0 {
-                Pos2::new(base_pos.x, base_pos.y + (1.0 - appear_ease) * 8.0)
-            } else {
-                base_pos
-            };
+            let mut vis_size = Vec2::new(
+                collapsed_sz.x + (expanded_size.x - collapsed_sz.x) * expand_ease,
+                collapsed_sz.y + (expanded_size.y - collapsed_sz.y) * expand_ease,
+            )
+            .max(Vec2::splat(1.0));
+            // Entrance: grow from 90% and rise, so opening a panel reads as the
+            // panel arriving rather than just appearing. The spring is allowed
+            // past 1.0 here (a ~1% overshoot) because that settle is the whole
+            // point; `presence_scale` is deliberately unclamped for it.
+            if appear_t != 1.0 {
+                vis_size *= crate::motion::presence_scale(appear_t);
+            }
+            let grow = vis_size;
+            let pos = Pos2::new(
+                base_pos.x + (expanded_size.x - grow.x) * 0.5,
+                base_pos.y + (1.0 - appear_ease) * 18.0,
+            );
 
             egui::Area::new(Id::new(("mobile_floating_window", &win_id)))
                 .order(Order::Middle)
@@ -1068,12 +1138,22 @@ impl MobileWindowManager {
                     if !suppress_z_focus {
                         ui.ctx().move_to_top(ui.layer_id());
                     }
-                    if appear_t < 1.0 {
+                    if appear_ease < 1.0 {
                         ui.multiply_opacity(0.2 + 0.8 * appear_ease);
                     }
 
                     let (win_rect, _bg_resp) = ui.allocate_exact_size(vis_size, Sense::click_and_drag());
                     let painter = ui.painter().clone();
+                    // The focused window sits on a growing shadow, so raising a
+                    // panel is visible even when its border colour barely changes.
+                    if let Some(sh) = crate::motion::shadow(
+                        win_rect,
+                        focus_ease,
+                        WINDOW_CORNER_RADIUS,
+                        Color32::from_black_alpha(120),
+                    ) {
+                        painter.add(sh);
+                    }
 
                     // Promote focus on pointer press anywhere inside the window, unless a
                     // foreground dropdown/popup/modal owns the layer under the pointer.
@@ -1498,6 +1578,21 @@ impl MobileWindowManager {
                 if w.rail_side.is_none() {
                     w.rail_side = Some(crate::panels::default_rail_side(w.tab.key()));
                 }
+                if crate::motion::enabled() {
+                    let rect = w.visible_rect(title_h);
+                    let side = w.effective_rail_side();
+                    let anchor = match side {
+                        crate::panels::RailSide::Left => Pos2::new(bounds.min.x, rect.center().y),
+                        crate::panels::RailSide::Right => Pos2::new(bounds.max.x, rect.center().y),
+                        crate::panels::RailSide::Bottom => Pos2::new(rect.center().x, bounds.max.y),
+                    };
+                    self.exiting.push(ExitAnim {
+                        rect,
+                        title: w.title.clone(),
+                        anchor,
+                        at: std::time::Instant::now(),
+                    });
+                }
                 w.minimized = true;
             }
         }
@@ -1507,6 +1602,15 @@ impl MobileWindowManager {
             for rem_idx in to_remove.into_iter().rev() {
                 if rem_idx < self.windows.len() {
                     let removed = self.windows.remove(rem_idx);
+                    if crate::motion::enabled() {
+                        let rect = removed.visible_rect(title_h);
+                        self.exiting.push(ExitAnim {
+                            rect,
+                            title: removed.title.clone(),
+                            anchor: rect.center(),
+                            at: std::time::Instant::now(),
+                        });
+                    }
                     self.title_press.remove(&removed.id);
                     self.preferred_height.remove(&removed.id);
                     self.newly_opened.retain(|x| x != &removed.id);

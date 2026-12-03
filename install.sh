@@ -112,9 +112,9 @@ EOF
 chmod 755 "$bindir/rustudio"
 
 for s in $sizes; do
-    install -D -m 644 "$repo/assets/icons/rustudio-$s.png" "$icondir/${s}x${s}/apps/rustudio.png"
+    install -D -m 644 "$repo/assets/icons/rforge-$s.png" "$icondir/${s}x${s}/apps/rustudio.png"
 done
-install -D -m 644 "$repo/assets/icons/rustudio.svg" "$icondir/scalable/apps/rustudio.svg"
+install -D -m 644 "$repo/assets/icons/rforge.svg" "$icondir/scalable/apps/rustudio.svg"
 
 # Point the launcher at the full path, so it works even when $bindir
 # isn't on the desktop session's PATH.

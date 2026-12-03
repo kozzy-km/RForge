@@ -297,12 +297,7 @@ impl Editor {
             (3, Show::Editor(which)) => match *which {
                 "brickcolor" => {
                     let v = self.ui_rects.get("props.brickcolor").copied().unwrap_or(egui::Rect::NOTHING);
-                    self.props.brick_popup = Some(crate::color_editors::BrickPopup {
-                        prop: "BrickColor".into(),
-                        origin: v.left_bottom() + egui::vec2(0.0, 1.0),
-                        opened_frame: self.game.frame_no,
-                        hovered: None,
-                    });
+                    self.props.brick_popup = Some(crate::color_editors::BrickPopup::new("BrickColor", v.left_bottom() + egui::vec2(0.0, 1.0), self.game.frame_no));
                 }
                 "color" => {
                     let rgb = match self.game.doc.selection.first().and_then(|r| self.game.doc.prop(*r, "Color")) {

@@ -164,12 +164,7 @@ impl Editor {
             return;
         }
         if resp.clicked() && self.props.ribbon_brick.is_none() {
-            self.props.ribbon_brick = Some(crate::color_editors::BrickPopup {
-                prop: "BrickColor".into(),
-                origin: resp.rect.left_bottom() + Vec2::new(0.0, 2.0),
-                opened_frame: self.game.frame_no,
-                hovered: None,
-            });
+            self.props.ribbon_brick = Some(crate::color_editors::BrickPopup::new("BrickColor", resp.rect.left_bottom() + Vec2::new(0.0, 2.0), self.game.frame_no));
         }
     }
 

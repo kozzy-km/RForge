@@ -5960,7 +5960,8 @@ impl RustudioApp {
                     let _p = rustudio_core::bench::scope("menu_bar");
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        crate::icons::logo(ui, 18.0);
+                        // RF monogram: the crab is too detailed to read at 18 px.
+                        crate::icons::monogram(ui, 18.0);
                         ui.label(
                             RichText::new("RForge")
                                 .size(14.0)
@@ -6118,37 +6119,40 @@ impl RustudioApp {
                                             let chip_sz = egui::vec2(text_w + 26.0, 20.0);
                                             let (r, resp) = ui.allocate_exact_size(chip_sz, egui::Sense::click());
                                             let resp = resp.on_hover_text(format!("Restore {label}"));
-                                            let bg = if resp.is_pointer_button_down_on() {
-                                                pal.tab_active
-                                            } else if resp.hovered() {
-                                                pal.pill_hover
-                                            } else {
-                                                pal.pill_bg
-                                            };
+                                            // Restoring a panel is a primary action, so the
+                                            // chip lifts, brightens and squeezes on press.
+                                            let h = crate::motion::hover(ui.ctx(), resp.id.with("rail_h"), resp.hovered());
+                                            let a = crate::motion::press(ui.ctx(), resp.id.with("rail_p"), resp.is_pointer_button_down_on());
+                                            let bg = crate::motion::mix(
+                                                crate::motion::mix(pal.pill_bg, pal.pill_hover, h),
+                                                pal.tab_active,
+                                                a,
+                                            );
+                                            let plate = crate::motion::scale(crate::motion::lift(r, h, 1.5), crate::motion::press_scale(a));
                                             let p = ui.painter();
-                                            p.rect_filled(r, egui::CornerRadius::same(4), bg);
+                                            p.rect_filled(plate, egui::CornerRadius::same(4), bg);
                                             p.rect_stroke(
-                                                r,
+                                                plate,
                                                 egui::CornerRadius::same(4),
-                                                egui::Stroke::new(1.0, if resp.hovered() { pal.accent } else { pal.border_subtle }),
+                                                egui::Stroke::new(1.0, crate::motion::mix(pal.border_subtle, pal.accent_hero, h)),
                                                 egui::StrokeKind::Inside,
                                             );
                                             let icon_r = egui::Rect::from_center_size(
-                                                egui::pos2(r.min.x + 11.0, r.center().y),
-                                                egui::Vec2::splat(13.0),
+                                                egui::pos2(plate.min.x + 11.0, plate.center().y),
+                                                egui::Vec2::splat(13.0 + 1.5 * h),
                                             );
                                             rustudio_engine::ti::paint(
                                                 p,
                                                 icon_r,
                                                 icon,
-                                                if resp.hovered() { pal.accent } else { pal.text_muted },
+                                                crate::motion::mix(pal.text_muted, pal.accent_hero, h),
                                             );
                                             p.text(
-                                                egui::pos2(r.min.x + 21.0, r.center().y),
+                                                egui::pos2(plate.min.x + 21.0, plate.center().y),
                                                 egui::Align2::LEFT_CENTER,
                                                 label,
                                                 font,
-                                                if resp.hovered() { pal.text } else { pal.text_muted },
+                                                crate::motion::mix(pal.text_muted, pal.text, h),
                                             );
                                             if resp.clicked() {
                                                 match item {
@@ -6185,26 +6189,29 @@ impl RustudioApp {
                                     };
                                     let (r, resp) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
                                     let resp = resp.on_hover_text(format!("Restore {label}"));
-                                    let bg = if resp.is_pointer_button_down_on() {
-                                        pal.tab_active
-                                    } else if resp.hovered() {
-                                        pal.pill_hover
-                                    } else {
-                                        pal.pill_bg
-                                    };
+                                    // Same feedback as the bottom chips: lift on hover,
+                                    // squeeze and accent bloom on press.
+                                    let h = crate::motion::hover(ui.ctx(), resp.id.with("rail_h"), resp.hovered());
+                                    let a = crate::motion::press(ui.ctx(), resp.id.with("rail_p"), resp.is_pointer_button_down_on());
+                                    let bg = crate::motion::mix(
+                                        crate::motion::mix(pal.pill_bg, pal.pill_hover, h),
+                                        pal.tab_active,
+                                        a,
+                                    );
+                                    let plate = crate::motion::scale(crate::motion::lift(r, h, 1.5), crate::motion::press_scale(a));
                                     let p = ui.painter();
-                                    p.rect_filled(r, egui::CornerRadius::same(6), bg);
+                                    p.rect_filled(plate, egui::CornerRadius::same(6), bg);
                                     p.rect_stroke(
-                                        r,
+                                        plate,
                                         egui::CornerRadius::same(6),
-                                        egui::Stroke::new(1.0, if resp.hovered() { pal.accent } else { pal.border_subtle }),
+                                        egui::Stroke::new(1.0, crate::motion::mix(pal.border_subtle, pal.accent_hero, h)),
                                         egui::StrokeKind::Inside,
                                     );
                                     rustudio_engine::ti::paint(
                                         p,
-                                        r.shrink(5.0),
+                                        plate.shrink(5.0 - 1.0 * h),
                                         icon,
-                                        if resp.hovered() { pal.accent } else { pal.text },
+                                        crate::motion::mix(pal.text, pal.accent_hero, h),
                                     );
                                     if resp.clicked() {
                                         match item {
@@ -6240,26 +6247,29 @@ impl RustudioApp {
                                     };
                                     let (r, resp) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
                                     let resp = resp.on_hover_text(format!("Restore {label}"));
-                                    let bg = if resp.is_pointer_button_down_on() {
-                                        pal.tab_active
-                                    } else if resp.hovered() {
-                                        pal.pill_hover
-                                    } else {
-                                        pal.pill_bg
-                                    };
+                                    // Same feedback as the bottom chips: lift on hover,
+                                    // squeeze and accent bloom on press.
+                                    let h = crate::motion::hover(ui.ctx(), resp.id.with("rail_h"), resp.hovered());
+                                    let a = crate::motion::press(ui.ctx(), resp.id.with("rail_p"), resp.is_pointer_button_down_on());
+                                    let bg = crate::motion::mix(
+                                        crate::motion::mix(pal.pill_bg, pal.pill_hover, h),
+                                        pal.tab_active,
+                                        a,
+                                    );
+                                    let plate = crate::motion::scale(crate::motion::lift(r, h, 1.5), crate::motion::press_scale(a));
                                     let p = ui.painter();
-                                    p.rect_filled(r, egui::CornerRadius::same(6), bg);
+                                    p.rect_filled(plate, egui::CornerRadius::same(6), bg);
                                     p.rect_stroke(
-                                        r,
+                                        plate,
                                         egui::CornerRadius::same(6),
-                                        egui::Stroke::new(1.0, if resp.hovered() { pal.accent } else { pal.border_subtle }),
+                                        egui::Stroke::new(1.0, crate::motion::mix(pal.border_subtle, pal.accent_hero, h)),
                                         egui::StrokeKind::Inside,
                                     );
                                     rustudio_engine::ti::paint(
                                         p,
-                                        r.shrink(5.0),
+                                        plate.shrink(5.0 - 1.0 * h),
                                         icon,
-                                        if resp.hovered() { pal.accent } else { pal.text },
+                                        crate::motion::mix(pal.text, pal.accent_hero, h),
                                     );
                                     if resp.clicked() {
                                         match item {
