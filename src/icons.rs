@@ -169,12 +169,73 @@ fn part_artwork(class: &str, shape: Option<u32>) -> Option<(&'static str, &'stat
 mod tests {
     use super::*;
 
+    fn decode(bytes: &[u8]) -> image::RgbaImage {
+        image::load_from_memory(bytes)
+            .expect("embedded RForge brand art must decode as a valid PNG")
+            .to_rgba8()
+    }
+
     #[test]
-    fn rare_splash_logo_decodes_to_256x256_rgba() {
-        let rgba = image::load_from_memory(RARE_SPLASH_LOGO_PNG)
-            .expect("embedded rare splash icon must decode as a valid PNG")
-            .to_rgba8();
-        assert_eq!(rgba.dimensions(), (256, 256));
-        assert_eq!(rgba.as_raw().len(), 256 * 256 * 4);
+    fn marks_are_white_with_alpha_so_they_can_be_tinted() {
+        // The in-app marks are tinted per theme, which only works if the ink is
+        // white and the background is transparent. A mark that ships with baked
+        // in colour would be invisible on one of the two themes.
+        for (name, bytes) in [
+            ("crab", CRAB_PNG),
+            ("monogram", MONOGRAM_PNG),
+            ("wordmark", WORDMARK_PNG),
+        ] {
+            let img = decode(bytes);
+            let mut opaque = 0u32;
+            let mut clear = 0u32;
+            for px in img.pixels() {
+                let [r, g, b, a] = px.0;
+                if a == 0 {
+                    clear += 1;
+                } else if a > 200 {
+                    opaque += 1;
+                    // Neutral and bright: the ink must carry no hue of its own,
+                    // or the tint would come out wrong. A few edge pixels are
+                    // slightly grey from the JPEG source, so this checks
+                    // neutrality rather than exact white.
+                    let spread = r.max(g).max(b) - r.min(g).min(b);
+                    assert!(spread <= 8, "{name} ink carries a hue: {r},{g},{b}");
+                    assert!(r.min(g).min(b) > 200, "{name} ink is too dark: {r},{g},{b}");
+                }
+            }
+            assert!(clear > 0, "{name} must have a transparent background");
+            assert!(opaque > 0, "{name} must have solid ink");
+        }
+    }
+
+    #[test]
+    fn app_icon_is_opaque_on_its_plate() {
+        // The OS icon cannot be tinted, so it must be a real opaque square.
+        let img = decode(LOGO_PNG);
+        assert_eq!(img.dimensions(), (256, 256));
+        assert!(
+            img.pixels().all(|p| p.0[3] == 255),
+            "the app icon must have no transparent pixels"
+        );
+    }
+
+    #[test]
+    fn wordmark_aspect_matches_the_art() {
+        // Callers size their slot from WORDMARK_ASPECT; if it drifts from the
+        // real image the wordmark gets letterboxed or stretched.
+        let img = decode(WORDMARK_PNG);
+        let real = img.width() as f32 / img.height() as f32;
+        assert!(
+            (real - WORDMARK_ASPECT).abs() < 0.02,
+            "declared {WORDMARK_ASPECT}, actual {real}"
+        );
+    }
+
+    #[test]
+    fn logo_rgba_resizes_to_the_requested_square() {
+        for size in [16u32, 64, 128] {
+            let raw = logo_rgba(size);
+            assert_eq!(raw.len(), (size * size * 4) as usize);
+        }
     }
 }

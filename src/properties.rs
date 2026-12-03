@@ -1389,13 +1389,7 @@ impl Editor {
                     if clicked_value {
                         self.props.ribbon_brick = None;
                         self.props.brick_popup_attr = None;
-                        self.props.brick_popup = Some(crate::color_editors::BrickPopup {
-                            prop: name.to_string(),
-                            origin: v.left_bottom() + Vec2::new(0.0, 1.0),
-                            opened_frame: self.game.frame_no,
-                            hovered: None,
-                            moving: false,
-                        });
+                        self.props.brick_popup = Some(crate::color_editors::BrickPopup::new(name.to_string(), v.left_bottom() + Vec2::new(0.0, 1.0), self.game.frame_no));
                     }
                 } else {
                     // On Android/touch, tapping anywhere on the color value opens the
@@ -3383,13 +3377,7 @@ impl Editor {
                     if clicked_val {
                         self.props.ribbon_brick = None;
                         self.props.brick_popup_attr = Some(k.clone());
-                        self.props.brick_popup = Some(crate::color_editors::BrickPopup {
-                            prop: "Attributes".to_string(),
-                            origin: val_rect.left_bottom() + Vec2::new(0.0, 1.0),
-                            opened_frame: self.game.frame_no,
-                            hovered: None,
-                            moving: false,
-                        });
+                        self.props.brick_popup = Some(crate::color_editors::BrickPopup::new("Attributes".to_string(), val_rect.left_bottom() + Vec2::new(0.0, 1.0), self.game.frame_no));
                     }
                 }
                 Variant::ColorSequence(cs) => {

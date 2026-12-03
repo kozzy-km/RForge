@@ -85,6 +85,20 @@ pub struct BrickPopup {
     moving: bool,
 }
 
+impl BrickPopup {
+    /// Opens the popup for `prop` with its top left at `origin` (screen space).
+    /// The drag state starts idle; callers never set it themselves.
+    pub fn new(prop: impl Into<String>, origin: Pos2, opened_frame: u64) -> Self {
+        Self {
+            prop: prop.into(),
+            origin,
+            opened_frame,
+            hovered: None,
+            moving: false,
+        }
+    }
+}
+
 /// True when `p` is on a colour cell or the More Colors button, i.e. a press
 /// there means "pick", not "move the popup". Takes the cell list the draw loop
 /// already built, so hit-testing allocates nothing extra.
