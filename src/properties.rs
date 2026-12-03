@@ -1394,6 +1394,7 @@ impl Editor {
                             origin: v.left_bottom() + Vec2::new(0.0, 1.0),
                             opened_frame: self.game.frame_no,
                             hovered: None,
+                            moving: false,
                         });
                     }
                 } else {
@@ -3387,6 +3388,7 @@ impl Editor {
                             origin: val_rect.left_bottom() + Vec2::new(0.0, 1.0),
                             opened_frame: self.game.frame_no,
                             hovered: None,
+                            moving: false,
                         });
                     }
                 }

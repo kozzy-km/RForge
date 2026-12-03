@@ -31,14 +31,32 @@ pub fn ribbon_button(ui: &mut egui::Ui, icon: &str, label: &str, active: bool, e
     let w = (tw + 10.0).max(48.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 50.0), sense);
-    let p = ui.painter();
-    let icon_r = Rect::from_center_size(r.center() - Vec2::new(0.0, 8.0), Vec2::splat(24.0));
-    let pill_r = r.shrink(1.0);
-    if active {
-        p.rect_filled(pill_r, 6.0, pal.tab_active);
-        p.rect_stroke(pill_r, 6.0, egui::Stroke::new(1.0, pal.border_strong), egui::StrokeKind::Inside);
-    } else if enabled && resp.hovered() {
-        p.rect_filled(pill_r, 6.0, pal.hover);
+    let p = ui.painter().clone();
+
+    // Ribbon tools are the most-clicked controls in the Studio, so they get the
+    // full feedback: the pill washes in, the icon lifts a couple of pixels on
+    // hover and the whole button squeezes while held.
+    let hover_t = crate::motion::hover(ui.ctx(), resp.id.with("rb_h"), enabled && resp.hovered());
+    let press_t = crate::motion::press(ui.ctx(), resp.id.with("rb_p"), enabled && resp.is_pointer_button_down_on());
+    let active_t = crate::motion::flip(ui.ctx(), resp.id.with("rb_a"), active, crate::motion::CARD);
+    let squeeze = crate::motion::press_scale(press_t);
+
+    let pill_r = crate::motion::scale(r.shrink(1.0), squeeze);
+    if active_t > 0.01 {
+        p.rect_filled(pill_r, 6.0, crate::motion::fade(pal.tab_active, active_t));
+        p.rect_stroke(
+            pill_r,
+            6.0,
+            egui::Stroke::new(1.0, crate::motion::fade(pal.border_strong, active_t)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if enabled && hover_t > 0.01 {
+        p.rect_filled(pill_r, 6.0, crate::motion::fade(pal.hover, hover_t));
+    }
+    // Press bloom, so a tap is visible even on a theme where `hover` is subtle.
+    if press_t > 0.01 {
+        p.rect_filled(pill_r, 6.0, crate::motion::alpha(pal.accent_hero, 0.16 * press_t));
     }
     let col = if !enabled {
         pal.text_dim
@@ -47,8 +65,14 @@ pub fn ribbon_button(ui: &mut egui::Ui, icon: &str, label: &str, active: bool, e
     };
     let icon_color = ribbon_icon_color(icon, &pal);
     let icon_color = if enabled { icon_color } else { icon_color.gamma_multiply(0.55) };
-    rustudio_engine::ti::paint(p, icon_r, icon, icon_color);
-    p.text(egui::pos2(r.center().x, r.max.y - 7.0), egui::Align2::CENTER_CENTER, label, font, col);
+    let icon_r = Rect::from_center_size(r.center() - Vec2::new(0.0, 8.0), Vec2::splat(24.0));
+    let icon_r = crate::motion::scale(crate::motion::lift(icon_r, hover_t, 2.0), squeeze);
+    rustudio_engine::ti::paint(&p, icon_r, icon, icon_color);
+    let text_r = crate::motion::scale(
+        Rect::from_center_size(egui::pos2(r.center().x, r.max.y - 7.0), Vec2::new(w, 14.0)),
+        squeeze,
+    );
+    p.text(text_r.center(), egui::Align2::CENTER_CENTER, label, font, col);
     resp
 }
 
@@ -86,13 +110,29 @@ fn top_icon(ui: &mut egui::Ui, icon: &str, color: Color32, enabled: bool) -> egu
     let (r, resp) = ui.allocate_exact_size(Vec2::new(28.0, 24.0), sense);
     let p = ui.painter().clone();
     if enabled {
-        // Hover wash fades in/out; the glyph gives a small press squeeze.
+        // Header buttons carry three layers of feedback so a tap is unmistakable
+        // on a phone: a wash that fades in, a plate that lifts under the glyph,
+        // and a press that squeezes the glyph and flashes the accent.
         let h = crate::motion::hover(ui.ctx(), resp.id.with("mv_h"), resp.hovered());
-        let a = crate::motion::press(ui.ctx(), resp.id.with("mv_p"), resp.is_pointer_button_down_on());
+        let down = resp.is_pointer_button_down_on();
+        let a = crate::motion::press(ui.ctx(), resp.id.with("mv_p"), down);
         if h > 0.0 {
-            p.rect_filled(r, 6.0, crate::motion::fade(pal.hover, h));
+            let plate = crate::motion::lift(r, h, 1.5);
+            p.rect_filled(plate, 6.0, crate::motion::fade(pal.hover, h));
+            if h > 0.35 {
+                p.rect_stroke(
+                    plate,
+                    6.0,
+                    egui::Stroke::new(1.0, crate::motion::fade(pal.border_strong, (h - 0.35) / 0.65)),
+                    egui::StrokeKind::Inside,
+                );
+            }
         }
-        let col = color;
+        // Pressed: an accent tint blooms behind the glyph and fades back out.
+        if a > 0.0 {
+            p.rect_filled(r, 6.0, crate::motion::fade(pal.accent_soft, a));
+        }
+        let col = crate::motion::mix(color, pal.accent_hero, a * 0.85);
         let icon_r = crate::motion::scale(r.shrink2(Vec2::new(6.0, 4.0)), crate::motion::press_scale(a));
         rustudio_engine::ti::paint(&p, icon_r, icon, col);
     } else {

@@ -66,6 +66,11 @@ jobs:
             /tmp/java-check/com/rustudioreforge/androidapp/*.class
           ls -lh /tmp/dex-check/classes.dex
 
+      # The logo is referenced from Rust embeds, build.rs, the Android manifest
+      # and three packaging scripts. Nothing else checks that they still agree.
+      - name: Brand asset references
+        run: python3 tools/brand/check_assets.py
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 

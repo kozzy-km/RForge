@@ -878,7 +878,7 @@ impl Editor {
 
     fn start_top(&mut self, ui: &mut egui::Ui, todo: &mut Vec<Do>) {
         ui.horizontal_centered(|ui| {
-            crate::icons::logo(ui, 26.0);
+            crate::icons::monogram(ui, 26.0);
             ui.add_space(6.0);
             ui.label(RichText::new("RForge").size(17.0).strong().color(theme::current().text));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

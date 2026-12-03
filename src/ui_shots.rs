@@ -302,6 +302,7 @@ impl Editor {
                         origin: v.left_bottom() + egui::vec2(0.0, 1.0),
                         opened_frame: self.game.frame_no,
                         hovered: None,
+                        moving: false,
                     });
                 }
                 "color" => {

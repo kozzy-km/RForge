@@ -1,4 +1,4 @@
-//! Roblox Studio PC-style pre-launch bootstrapper splash screen for Android.
+//! Full-screen pre-launch bootstrapper for Android.
 //!
 //! Runs before the Home/Start Page opens so the user sees:
 //! 1. GitHub release update check (and in-place APK download + installer launch).
@@ -6,9 +6,7 @@
 //!    (fast-paths cleanly when already cached so offline launches work without internet).
 //! 3. Reflection API dump warmup, then smooth transition into Home/Editor.
 
-use std::collections::hash_map::RandomState;
-use std::hash::BuildHasher;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use egui::{Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, Vec2};
 use rustudio_core::i18n::t;
@@ -19,10 +17,10 @@ use crate::update::{UpdateStageKind, Updater};
 const UPDATE_CHECK_SOFT_TIMEOUT: Duration = Duration::from_secs(5);
 const API_LOAD_SOFT_TIMEOUT: Duration = Duration::from_secs(4);
 const DONE_SETTLE_DELAY: Duration = Duration::from_millis(180);
-const RARE_LOGO_THRESHOLD_PER_MILLE: u64 = 15;
 
-
-
+/// How fast the meter chases the real progress. Fast enough to feel live, slow
+/// enough that a burst of packages reads as one smooth sweep instead of a jump.
+const METER_TAU: f32 = 0.22;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Phase {
     CheckingUpdates,
@@ -43,7 +41,8 @@ pub struct Bootstrapper {
     phase_started: Instant,
     continued_offline: bool,
     assets_started: bool,
-    use_rare_logo: bool,
+    /// Smoothed fraction the meter actually draws (see [`Bootstrapper::meter`]).
+    shown_frac: f32,
 }
 
 impl Default for Bootstrapper {
@@ -64,7 +63,7 @@ impl Bootstrapper {
             phase_started: now,
             continued_offline: false,
             assets_started: false,
-            use_rare_logo: roll_rare_logo(),
+            shown_frac: 0.0,
         }
     }
 
@@ -103,7 +102,7 @@ impl Bootstrapper {
     }
 
     /// Drives the bootstrapper state machine and renders the full-screen Roblox Studio-style
-    /// splash card. Call before `start_page_ui` while `is_active()` is true.
+    /// splash. Call before `start_page_ui` while `is_active()` is true.
     pub fn show(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, updater: &mut Updater) {
         self.tick(updater);
         if self.phase == Phase::Done {
@@ -112,7 +111,10 @@ impl Bootstrapper {
         }
 
         // Keep animating smoothly while checking, downloading, or finalizing.
-        ctx.request_repaint_after(Duration::from_millis(33));
+        // 60 fps for the meter's flow stripes and the hero pulse; half that when
+        // the user turned Interface animations off, since only the numbers move.
+        let frame_ms = if crate::motion::enabled() { 16 } else { 33 };
+        ctx.request_repaint_after(Duration::from_millis(frame_ms));
 
         let snap = updater.snapshot();
         let asset_prog = studio_content::download_progress();
@@ -121,71 +123,107 @@ impl Bootstrapper {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(pal.canvas))
             .show(ui, |ui| {
-                let avail = ui.available_rect_before_wrap();
-                let card_w = (avail.width() - 32.0).clamp(280.0, 460.0);
-                let card_h: f32 = match &self.phase {
-                    Phase::UpdatePrompt | Phase::UpdateFailed | Phase::AssetsOffline(_) => 290.0f32,
-                    _ => 232.0f32,
-                };
-                let card_h = card_h.min((avail.height() - 24.0).max(190.0));
-                // Startup entrance: the card fades in and rises the last few
-                // pixels. Pure function of elapsed time, so it holds no state
-                // and stops costing frames the moment it settles.
-                let boot_t = crate::motion::progress(
-                    self.started_at.elapsed().as_secs_f32(),
-                    crate::motion::ENTER,
-                );
-                let card_rect = crate::motion::rise(
-                    Rect::from_center_size(avail.center(), Vec2::new(card_w, card_h)),
-                    boot_t,
-                    10.0,
-                );
+                let screen = ui.available_rect_before_wrap();
+                let elapsed = self.started_at.elapsed().as_secs_f32();
+                let boot_t = crate::motion::progress(elapsed, crate::motion::ENTER);
+                let anim = crate::motion::enabled();
 
+                // Full-screen canvas: the boot screen owns the whole viewport
+                // instead of floating a card in the middle of it.
                 let painter = ui.painter().clone();
-                // Sharp, professional Roblox Studio-style window frame (no bubbly rounded corners).
-                painter.rect_filled(card_rect, CornerRadius::same(2), crate::motion::fade(pal.card, boot_t));
-                painter.rect_stroke(
-                    card_rect,
-                    CornerRadius::same(2),
-                    Stroke::new(1.0, crate::motion::fade(pal.border, boot_t)),
-                    egui::StrokeKind::Inside,
-                );
+                painter.rect_filled(screen, CornerRadius::ZERO, pal.canvas);
 
-                // Crisp 2px top accent bar; it wipes in from the left.
-                let strip = Rect::from_min_size(
-                    card_rect.min,
-                    Vec2::new(card_rect.width() * boot_t, 2.0),
-                );
-                painter.rect_filled(strip, CornerRadius::ZERO, pal.accent_hero);
+                // Responsive hero. The mark scales with the viewport so it reads
+                // as a splash on a tablet and still fits a small phone.
+                let mark_h = (screen.height() * 0.17).clamp(72.0, 150.0);
+                let word_h = (mark_h * 0.28).clamp(20.0, 40.0);
+                let col_w = (screen.width() - 48.0).clamp(280.0, 560.0);
+                let phase_h = match &self.phase {
+                    Phase::UpdatePrompt | Phase::UpdateFailed | Phase::AssetsOffline(_) => 170.0f32,
+                    _ => 130.0f32,
+                };
+                let block_h = mark_h + 18.0 + word_h + 12.0 + 18.0 + 24.0 + phase_h;
+                let top_pad = ((screen.height() - block_h) * 0.5).max(16.0);
+                let hero = Pos2::new(screen.center().x, screen.min.y + top_pad + mark_h * 0.5);
 
-                let inner = card_rect.shrink2(Vec2::new(24.0, 22.0));
+                let busy = matches!(
+                    self.phase,
+                    Phase::CheckingUpdates
+                        | Phase::CheckingAssets
+                        | Phase::DownloadingUpdate
+                        | Phase::DownloadingAssets
+                        | Phase::Finalizing(_)
+                );
+                // Breathing glow behind the mark: four translucent discs, one
+                // slow sine. Stands still when motion is off or work is done.
+                let breath = if busy && anim { (elapsed * 1.5).sin() * 0.5 + 0.5 } else { 0.5 };
+                for i in (1..=4).rev() {
+                    let k = i as f32;
+                    let r = mark_h * (0.60 + k * 0.26 + breath * 0.05);
+                    let a = 0.085 * boot_t * (1.0 - k / 5.0);
+                    painter.circle_filled(hero, r, crate::motion::alpha(pal.accent_hero, a));
+                }
+
+                let inner = Rect::from_min_size(
+                    Pos2::new(screen.center().x - col_w * 0.5, screen.min.y + top_pad),
+                    Vec2::new(col_w, (screen.height() - top_pad * 2.0).max(120.0)),
+                );
                 ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
                     ui.set_opacity(boot_t);
                     ui.vertical_centered(|ui| {
-                        // Authentic Rustudio app logo (with rare 1.5% splash Easter egg).
-                        if self.use_rare_logo {
-                            crate::icons::rare_splash_logo(ui, 48.0);
-                        } else {
-                            crate::icons::logo(ui, 48.0);
+                        // The mark springs up into place, then keeps a barely
+                        // perceptible pulse while the boot is still working.
+                        let enter = crate::motion::spring(boot_t);
+                        let pulse = if busy && anim { 1.0 + (elapsed * 1.5).sin() * 0.012 } else { 1.0 };
+                        let side = mark_h * enter * pulse;
+                        let (mark_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(mark_h), egui::Sense::hover());
+                        let mark_rect =
+                            Rect::from_center_size(mark_rect.center(), Vec2::splat(side.max(1.0)));
+                        crate::icons::paint_logo(ui.painter(), mark_rect);
+
+                        // Indeterminate phases get a rotating arc around the mark;
+                        // once there is a real percentage the meter carries the
+                        // motion instead, so the ring steps aside.
+                        let indeterminate = matches!(
+                            self.phase,
+                            Phase::CheckingUpdates | Phase::CheckingAssets
+                        );
+                        if indeterminate && anim {
+                            let p = ui.painter();
+                            let radius = mark_h * 0.78;
+                            let spin = elapsed * 2.1;
+                            let steps = 28;
+                            let span = std::f32::consts::TAU * 0.30;
+                            let pts: Vec<Pos2> = (0..=steps)
+                                .map(|s| {
+                                    let a = spin + span * (s as f32 / steps as f32);
+                                    hero + Vec2::new(a.cos(), a.sin()) * radius
+                                })
+                                .collect();
+                            p.add(egui::Shape::line(
+                                pts,
+                                Stroke::new(2.0, crate::motion::alpha(pal.accent_hero, 0.55 * boot_t)),
+                            ));
                         }
 
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new("RFORGE")
-                                .font(FontId::proportional(21.0))
-                                .strong()
-                                .color(pal.text),
+                        ui.add_space(18.0);
+                        let (word_rect, _) = ui.allocate_exact_size(
+                            Vec2::new(col_w, word_h),
+                            egui::Sense::hover(),
                         );
+                        crate::icons::paint_wordmark(ui.painter(), word_rect, pal.text);
+                        ui.add_space(12.0);
                         ui.label(
                             RichText::new(format!("v{}  |  {}", env!("CARGO_PKG_VERSION"), t("Android Edition")))
                                 .font(FontId::monospace(11.0))
                                 .color(pal.text_muted),
                         );
-                        ui.add_space(16.0);
+                        ui.add_space(24.0);
 
                         match self.phase.clone() {
                             Phase::CheckingUpdates => {
-                                draw_progress_bar(ui, None, self.started_at.elapsed().as_secs_f32());
+                                self.meter(ui, None);
                                 ui.add_space(10.0);
                                 ui.label(RichText::new(t("Checking for updates…")).size(13.0).color(pal.text));
                                 ui.label(
@@ -226,7 +264,7 @@ impl Bootstrapper {
                             Phase::DownloadingUpdate => {
                                 let frac = (snap.bytes_total > 0)
                                     .then(|| (snap.bytes_done as f32 / snap.bytes_total as f32).clamp(0.0, 1.0));
-                                draw_progress_bar(ui, frac, self.started_at.elapsed().as_secs_f32());
+                                self.meter(ui, frac);
                                 ui.add_space(10.0);
                                 let ver = snap.version.as_deref().unwrap_or("update");
                                 ui.label(
@@ -238,7 +276,7 @@ impl Bootstrapper {
                                 ui.label(RichText::new(sub).size(11.5).color(pal.text_muted));
                             }
                             Phase::UpdateInstalled => {
-                                draw_progress_bar(ui, Some(1.0), 0.0);
+                                self.meter(ui, Some(1.0));
                                 ui.add_space(10.0);
                                 ui.label(
                                     RichText::new(t("Update ready to install"))
@@ -288,7 +326,7 @@ impl Bootstrapper {
                                 });
                             }
                             Phase::CheckingAssets => {
-                                draw_progress_bar(ui, None, self.started_at.elapsed().as_secs_f32());
+                                self.meter(ui, None);
                                 ui.add_space(10.0);
                                 ui.label(
                                     RichText::new(t("Checking Roblox Studio assets…"))
@@ -313,7 +351,7 @@ impl Bootstrapper {
                                 } else {
                                     byte_f.map(|f| f.clamp(0.03, 0.99))
                                 };
-                                draw_progress_bar(ui, frac, self.started_at.elapsed().as_secs_f32());
+                                self.meter(ui, frac);
                                 ui.add_space(10.0);
                                 let stage_fallback = t("Downloading Roblox Studio assets…");
                                 let raw_stage = if asset_prog.stage.is_empty() {
@@ -383,7 +421,7 @@ impl Bootstrapper {
                                 });
                             }
                             Phase::Finalizing(_) => {
-                                draw_progress_bar(ui, Some(1.0), 0.0);
+                                self.meter(ui, Some(1.0));
                                 ui.add_space(10.0);
                                 ui.label(RichText::new(t("Opening RForge…")).size(13.0).color(pal.text));
                                 ui.label(
@@ -397,6 +435,33 @@ impl Bootstrapper {
                     });
                 });
             });
+    }
+
+    /// Draws the boot progress meter, chasing the real fraction instead of
+    /// snapping to it. Package counters arrive in bursts, so a raw bar would
+    /// visibly jump; an exponential chase turns those bursts into one smooth
+    /// sweep. With Interface animations off it draws the exact value at once.
+    fn meter(&mut self, ui: &mut egui::Ui, target: Option<f32>) {
+        let elapsed = self.started_at.elapsed().as_secs_f32();
+        let shown = match target {
+            Some(f) => {
+                let f = f.clamp(0.0, 1.0);
+                if crate::motion::enabled() {
+                    let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.1);
+                    self.shown_frac = crate::motion::chase(self.shown_frac, f, dt, METER_TAU);
+                } else {
+                    self.shown_frac = f;
+                }
+                Some(self.shown_frac)
+            }
+            // Indeterminate: nothing to chase, and the next real download
+            // should start its sweep from zero.
+            None => {
+                self.shown_frac = 0.0;
+                None
+            }
+        };
+        paint_meter(ui, shown, elapsed);
     }
 
     fn tick(&mut self, updater: &Updater) {
@@ -477,29 +542,110 @@ impl Bootstrapper {
     }
 }
 
-fn draw_progress_bar(ui: &mut egui::Ui, fraction: Option<f32>, time_secs: f32) {
+/// The boot download meter: a pill track with a glossy fill, diagonal flow
+/// stripes, a shimmer sweep and a glowing leading edge, plus the percentage.
+///
+/// `fraction == None` means "working, amount unknown", which gets a travelling
+/// pill instead of a fill. Everything decorative is skipped when Interface
+/// animations are off, leaving a plain accurate bar.
+fn paint_meter(ui: &mut egui::Ui, fraction: Option<f32>, time: f32) {
     let pal = crate::studio_ui::theme::current();
-    let w = ui.available_width().max(180.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 8.0), egui::Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(1), pal.slider_track);
-    match fraction {
+    let anim = crate::motion::enabled();
+    let w = ui.available_width().max(200.0);
+    let bar_h = 14.0f32;
+    let head_h = 20.0f32;
+    let (block, _) = ui.allocate_exact_size(Vec2::new(w, head_h + bar_h), egui::Sense::hover());
+    let rect = Rect::from_min_size(
+        Pos2::new(block.min.x, block.min.y + head_h),
+        Vec2::new(w, bar_h),
+    );
+    let radius = CornerRadius::same(7);
+    let p = ui.painter().clone();
+
+    p.rect_filled(rect, radius, pal.slider_track);
+    p.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0, crate::motion::alpha(pal.border, 0.9)),
+        egui::StrokeKind::Inside,
+    );
+
+    let fill = match fraction {
         Some(f) => {
-            let fill_w = (rect.width() * f.clamp(0.0, 1.0)).max(6.0);
-            let fill = Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height()));
-            painter.rect_filled(fill, CornerRadius::same(1), pal.accent);
+            let fw = (rect.width() * f.clamp(0.0, 1.0)).max(bar_h);
+            Rect::from_min_size(rect.min, Vec2::new(fw.min(rect.width()), bar_h))
         }
         None => {
-            let bar_w = rect.width() * 0.32;
-            let travel = rect.width() - bar_w;
-            let phase = ((time_secs * 0.95) % 2.0 - 1.0).abs();
-            let eased = phase * phase * (3.0 - 2.0 * phase);
-            let fill = Rect::from_min_size(
+            let bw = rect.width() * 0.30;
+            let travel = (rect.width() - bw).max(0.0);
+            // Ping-pong with a smoothstep so the pill slows at each end.
+            let eased = if anim { crate::motion::pingpong(time, 0.85) } else { 0.5 };
+            Rect::from_min_size(
                 Pos2::new(rect.left() + travel * eased, rect.top()),
-                Vec2::new(bar_w, rect.height()),
-            );
-            painter.rect_filled(fill, CornerRadius::same(1), pal.accent);
+                Vec2::new(bw, bar_h),
+            )
         }
+    };
+
+    p.rect_filled(fill, radius, pal.accent);
+    // Gloss: a lighter band across the top half gives the fill some depth.
+    let gloss = Rect::from_min_size(fill.min, Vec2::new(fill.width(), bar_h * 0.45));
+    p.rect_filled(gloss, radius, crate::motion::alpha(pal.accent_hover, 0.40));
+
+    if anim {
+        // Everything below is clipped to the fill, so stripes and shimmer never
+        // bleed onto the empty part of the track.
+        let clipped = p.with_clip_rect(rect.intersect(fill));
+        let spacing = 17.0f32;
+        let band = 7.0f32;
+        let shift = (time * 26.0) % spacing;
+        let mut x = fill.min.x - spacing * 2.0 + shift;
+        while x < fill.max.x + spacing {
+            let pts = vec![
+                Pos2::new(x, fill.max.y),
+                Pos2::new(x + band, fill.max.y),
+                Pos2::new(x + band + bar_h, fill.min.y),
+                Pos2::new(x + bar_h, fill.min.y),
+            ];
+            clipped.add(egui::Shape::convex_polygon(
+                pts,
+                crate::motion::alpha(Color32::WHITE, 0.10),
+                Stroke::NONE,
+            ));
+            x += spacing;
+        }
+
+        // A soft highlight sweeps the filled area every couple of seconds.
+        let period = 1.9f32;
+        let ph = (time % period) / period;
+        let band_w = 52.0f32;
+        let cx = fill.min.x - band_w + (fill.width() + band_w * 2.0) * ph;
+        for (scale, a) in [(1.0f32, 0.05f32), (0.6, 0.06), (0.28, 0.08)] {
+            let bw = band_w * scale;
+            let r = Rect::from_center_size(
+                Pos2::new(cx, rect.center().y),
+                Vec2::new(bw, bar_h),
+            );
+            clipped.rect_filled(r, radius, crate::motion::alpha(Color32::WHITE, a));
+        }
+    }
+
+    if let Some(f) = fraction {
+        // Glowing head at the leading edge, only while there is travel left.
+        if f > 0.001 && f < 0.999 {
+            let head = Pos2::new(fill.max.x, rect.center().y);
+            for (r, a) in [(bar_h * 1.6, 0.07f32), (bar_h * 1.05, 0.13)] {
+                p.circle_filled(head, r, crate::motion::alpha(pal.accent_hover, a));
+            }
+            p.circle_filled(head, bar_h * 0.42, pal.accent_hover);
+        }
+        p.text(
+            Pos2::new(block.max.x, block.min.y),
+            egui::Align2::RIGHT_TOP,
+            format!("{:.0}%", (f * 100.0).clamp(0.0, 100.0)),
+            FontId::monospace(13.0),
+            pal.text,
+        );
     }
 }
 
@@ -549,37 +695,5 @@ fn truncate_str(s: &str, max_chars: usize) -> String {
         format!("{head}…")
     } else {
         head
-    }
-}
-
-fn is_rare_logo_hash(hash: u64) -> bool {
-    (hash % 1000) < RARE_LOGO_THRESHOLD_PER_MILLE
-}
-
-fn roll_rare_logo() -> bool {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let hash = RandomState::new().hash_one((nanos, std::process::id()));
-    is_rare_logo_hash(hash)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rare_logo_threshold_matches_1_5_percent() {
-        assert!(is_rare_logo_hash(0));
-        assert!(is_rare_logo_hash(14));
-        assert!(!is_rare_logo_hash(15));
-        assert!(!is_rare_logo_hash(999));
-        assert!(is_rare_logo_hash(1000));
-        assert!(is_rare_logo_hash(1014));
-        assert!(!is_rare_logo_hash(1015));
-
-        let hits = (0u64..10_000).filter(|&h| is_rare_logo_hash(h)).count();
-        assert_eq!(hits, 150);
     }
 }

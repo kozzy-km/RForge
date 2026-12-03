@@ -169,6 +169,7 @@ impl Editor {
                 origin: resp.rect.left_bottom() + Vec2::new(0.0, 2.0),
                 opened_frame: self.game.frame_no,
                 hovered: None,
+                moving: false,
             });
         }
     }

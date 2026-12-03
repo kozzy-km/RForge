@@ -1,34 +1,77 @@
-//! Rustudio logo, bundled primitive artwork, and Tabler class glyphs.
+//! RForge brand marks, bundled primitive artwork, and Tabler class glyphs.
+//!
+//! Three marks, generated from `assets/brand/*.jpg` by `tools/brand/build_assets.py`:
+//!
+//! * **Isotype** (the crab) - the app icon, and the in-app mark.
+//! * **Monogram** (RF) - the Start Page / main menu.
+//! * **Wordmark** (RForge) - the boot screen and other wide hero slots.
+//!
+//! The in-app marks are white with alpha, so every caller tints them to the
+//! active theme's text colour and the same asset reads correctly on both the
+//! dark and light themes. The native window icon uses the opaque plate version
+//! instead, because the OS wants a real square icon.
 
-use egui::{Painter, Rect, Sense, Vec2};
+use egui::{Color32, Painter, Rect, Sense, Vec2};
 
-/// The same embedded artwork is used in the chrome and native window icon.
-const LOGO_PNG: &[u8] = include_bytes!("../assets/icons/rustudio-256.png");
+/// Opaque brand plate (crab on the Creator canvas), for the native window icon.
+const LOGO_PNG: &[u8] = include_bytes!("../assets/icons/rforge-256.png");
+/// Transparent white marks, tinted per theme at paint time.
+const CRAB_PNG: &[u8] = include_bytes!("../assets/icons/rforge-crab.png");
+const MONOGRAM_PNG: &[u8] = include_bytes!("../assets/icons/rforge-monogram.png");
+const WORDMARK_PNG: &[u8] = include_bytes!("../assets/icons/rforge-wordmark.png");
 
-/// Rare splash-screen logo Easter egg (lazily decoded only when triggered).
-const RARE_SPLASH_LOGO_PNG: &[u8] = include_bytes!("../assets/icons/rustudio-splash-rare.png");
+/// Decodes one of the embedded marks once and caches its texture in egui temp
+/// data. Textures are keyed by asset, so the three marks cost one upload each.
+fn mark_texture(p: &Painter, key: &str, bytes: &[u8]) -> egui::TextureHandle {
+    let id = egui::Id::new(("rforge-mark", key));
+    if let Some(t) = p.ctx().data_mut(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return t;
+    }
+    let decoded = image::load_from_memory(bytes)
+        .expect("embedded RForge brand mark must be a valid PNG")
+        .to_rgba8();
+    // Cap the upload at 512 px on the long edge. The largest on-screen mark is
+    // ~150 logical px, which is still oversampled at 3x DPI, and this keeps the
+    // three marks under 1 MB of GPU memory each on a phone.
+    let rgba = if decoded.width().max(decoded.height()) > 512 {
+        let (w, h) = (decoded.width(), decoded.height());
+        let k = 512.0 / w.max(h) as f32;
+        image::imageops::resize(
+            &decoded,
+            ((w as f32 * k).round() as u32).max(1),
+            ((h as f32 * k).round() as u32).max(1),
+            image::imageops::FilterType::Lanczos3,
+        )
+    } else {
+        decoded
+    };
+    let image = egui::ColorImage::from_rgba_unmultiplied(
+        [rgba.width() as usize, rgba.height() as usize],
+        rgba.as_raw(),
+    );
+    let texture = p.ctx().load_texture(key, image, egui::TextureOptions::LINEAR);
+    p.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
+}
 
-pub fn paint_logo(p: &Painter, r: Rect) {
-    let id = egui::Id::new("rustudio-app-icon");
-    let texture = p
-        .ctx()
-        .data_mut(|data| data.get_temp::<egui::TextureHandle>(id))
-        .unwrap_or_else(|| {
-            let rgba = logo_rgba(64);
-            let image = egui::ColorImage::from_rgba_unmultiplied([64, 64], &rgba);
-            let texture =
-                p.ctx()
-                    .load_texture("rustudio-app-icon", image, egui::TextureOptions::LINEAR);
-            p.ctx()
-                .data_mut(|data| data.insert_temp(id, texture.clone()));
-            texture
-        });
+fn paint_mark(p: &Painter, r: Rect, key: &str, bytes: &[u8], tint: Color32) {
+    let tex = mark_texture(p, key, bytes);
     p.image(
-        texture.id(),
+        tex.id(),
         r,
         Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-        egui::Color32::WHITE,
+        tint,
     );
+}
+
+/// The crab isotype, tinted to the theme's text colour.
+pub fn paint_logo_tinted(p: &Painter, r: Rect, tint: Color32) {
+    paint_mark(p, r, "rforge-crab", CRAB_PNG, tint);
+}
+
+/// The crab isotype in the active theme's text colour.
+pub fn paint_logo(p: &Painter, r: Rect) {
+    paint_logo_tinted(p, r, crate::studio_ui::theme::current().text);
 }
 
 pub fn logo(ui: &mut egui::Ui, size: f32) {
@@ -36,45 +79,47 @@ pub fn logo(ui: &mut egui::Ui, size: f32) {
     paint_logo(ui.painter(), r);
 }
 
-/// Rare loading-screen logo variant, allocating the exact same square footprint
-/// as `logo()` and lazily decoding/caching the texture only when called.
-#[allow(dead_code)]
-pub fn rare_splash_logo(ui: &mut egui::Ui, size: f32) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let p = ui.painter();
-    let id = egui::Id::new("rustudio-rare-splash-icon");
-    let texture = p
-        .ctx()
-        .data_mut(|data| data.get_temp::<egui::TextureHandle>(id))
-        .unwrap_or_else(|| {
-            let rgba = image::load_from_memory(RARE_SPLASH_LOGO_PNG)
-                .expect("embedded rare splash icon must be a valid PNG")
-                .to_rgba8();
-            let image = egui::ColorImage::from_rgba_unmultiplied(
-                [rgba.width() as usize, rgba.height() as usize],
-                rgba.as_raw(),
-            );
-            let texture = p.ctx().load_texture(
-                "rustudio-rare-splash-icon",
-                image,
-                egui::TextureOptions::LINEAR,
-            );
-            p.ctx()
-                .data_mut(|data| data.insert_temp(id, texture.clone()));
-            texture
-        });
-    p.image(
-        texture.id(),
-        r,
-        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-        egui::Color32::WHITE,
-    );
+/// The RF monogram, for the Start Page and other main-menu slots.
+pub fn paint_monogram(p: &Painter, r: Rect, tint: Color32) {
+    paint_mark(p, r, "rforge-monogram", MONOGRAM_PNG, tint);
 }
 
-/// RGBA pixels of the logo for the window icon.
+pub fn monogram(ui: &mut egui::Ui, size: f32) {
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let tint = crate::studio_ui::theme::current().text;
+    paint_monogram(ui.painter(), r, tint);
+}
+
+/// Aspect ratio (width / height) of the wordmark, so callers can size a slot
+/// without guessing and without letterboxing it.
+pub const WORDMARK_ASPECT: f32 = 925.0 / 256.0;
+
+/// The RForge wordmark, fitted into `r` (centred, aspect preserved).
+pub fn paint_wordmark(p: &Painter, r: Rect, tint: Color32) {
+    let mut w = r.width();
+    let mut h = w / WORDMARK_ASPECT;
+    if h > r.height() {
+        h = r.height();
+        w = h * WORDMARK_ASPECT;
+    }
+    let fit = Rect::from_center_size(r.center(), Vec2::new(w, h));
+    paint_mark(p, fit, "rforge-wordmark", WORDMARK_PNG, tint);
+}
+
+/// Allocates a wordmark slot `height` tall and as wide as the art needs.
+pub fn wordmark(ui: &mut egui::Ui, height: f32) {
+    let (r, _) = ui.allocate_exact_size(
+        Vec2::new(height * WORDMARK_ASPECT, height),
+        Sense::hover(),
+    );
+    let tint = crate::studio_ui::theme::current().text;
+    paint_wordmark(ui.painter(), r, tint);
+}
+
+/// RGBA pixels of the opaque app icon, for the native window icon.
 pub fn logo_rgba(size: u32) -> Vec<u8> {
     let image = image::load_from_memory(LOGO_PNG)
-        .expect("embedded Rustudio icon must be a valid PNG")
+        .expect("embedded RForge app icon must be a valid PNG")
         .to_rgba8();
     image::imageops::resize(&image, size, size, image::imageops::FilterType::Lanczos3).into_raw()
 }

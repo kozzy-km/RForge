@@ -1,8 +1,11 @@
 <p align="center">
-  <img src="assets/icons/rustudio-256.png" width="120" alt="RForge icon">
+  <img src="assets/icons/rforge-banner.png" width="560" alt="RForge">
 </p>
 
-<h1 align="center">RForge</h1>
+<h1 align="center">
+  <img src="assets/icons/rforge-256.png" width="28" alt="RForge isotype">
+  RForge
+</h1>
 
 <p align="center">
   <a href="https://github.com/kozzy-km/RForge/releases"><img src="https://img.shields.io/badge/download-APK-00A2FF" alt="Download the APK"></a>
