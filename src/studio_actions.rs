@@ -1564,13 +1564,13 @@ impl Editor {
         rustudio_core::rustudio_settings::tick();
     }
 
-    /// File > About rustudio.
+    /// File > About RForge.
     pub fn about_ui(&mut self, ctx: &egui::Context) {
         if !self.ui.about {
             return;
         }
         let mut open = true;
-        egui::Window::new("About rustudio")
+        egui::Window::new("About RForge")
             .order(egui::Order::Foreground)
             .open(&mut open)
             .collapsible(false)

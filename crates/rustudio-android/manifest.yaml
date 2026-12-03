@@ -72,9 +72,9 @@ android:
       - name: android.hardware.sensor.gyroscope
         required: false
     application:
-      # Distinct launcher label so Reforge installs side-by-side with the
+      # Distinct launcher label so RForge installs side-by-side with the
       # original rustudio (different package ID: com.rustudioreforge.androidapp).
-      label: Rustudio Reforge
+      label: RForge
       has_code: true
       theme: "@android:style/Theme.Black.NoTitleBar.Fullscreen"
       activities:

@@ -1857,13 +1857,15 @@ pub fn active_theme() -> String {
             return v;
         }
     }
-    "dark".to_string()
+    "studio".to_string()
 }
 
-/// Persists the active UI theme ID (default `"dark"` removes the key from JSON).
+/// Persists the active UI theme ID (default `"studio"` removes the key from JSON).
 pub fn set_active_theme(id: &str) {
     let t = id.trim();
-    if t.is_empty() || t.eq_ignore_ascii_case("dark") {
+    // "studio" is the default theme, so it is stored implicitly (no saved value);
+    // every other theme (including the former default "dark") is persisted.
+    if t.is_empty() || t.eq_ignore_ascii_case("studio") {
         set("active_theme", None);
     } else {
         set("active_theme", Some(Value::String(t.to_string())));
@@ -2337,10 +2339,14 @@ mod tests {
     }
 
     #[test]
-    fn active_theme_persists_and_defaults_to_dark() {
+    fn active_theme_persists_and_defaults_to_studio() {
+        set_active_theme("studio");
+        assert_eq!(active_theme(), "studio");
+        assert_eq!(saved("active_theme"), None);
+
         set_active_theme("dark");
         assert_eq!(active_theme(), "dark");
-        assert_eq!(saved("active_theme"), None);
+        assert_eq!(saved("active_theme"), Some(json!("dark")));
 
         set_active_theme("light");
         assert_eq!(active_theme(), "light");
@@ -2349,8 +2355,8 @@ mod tests {
         set_active_theme("christmas");
         assert_eq!(active_theme(), "christmas");
 
-        set_active_theme("dark");
-        assert_eq!(active_theme(), "dark");
+        set_active_theme("studio");
+        assert_eq!(active_theme(), "studio");
         assert_eq!(saved("active_theme"), None);
     }
 }

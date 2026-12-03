@@ -69,7 +69,7 @@ impl RunType {
             RunType::ServerClients => "Server & Clients",
         }
     }
-    /// Server & Clients needs several client processes: not in rustudio yet.
+    /// Server & Clients needs several client processes: not in RForge yet.
     pub fn available(self) -> bool {
         self != RunType::ServerClients
     }
@@ -253,8 +253,8 @@ pub const FILE: &[M] = &[
     S,
     I("Open Auto Saves", "", "auto_saves"),
     S,
-    I("About rustudio", "", "about"),
-    I("Restart rustudio", "", "restart"),
+    I("About RForge", "", "about"),
+    I("Restart RForge", "", "restart"),
     S,
     I("Exit", "", "exit"),
 ];

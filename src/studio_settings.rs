@@ -831,7 +831,7 @@ impl Dialog {
         if q.is_empty() {
             return true;
         }
-        "themes dark light christmas xml import export palette color appearance".contains(&q)
+        "themes studio dark light christmas xml import export palette color appearance".contains(&q)
             || RUSTUDIO_PAGE_NAME.contains(&q)
     }
 
@@ -986,11 +986,11 @@ impl Dialog {
                             ui.painter().hline(hr.min.x + 6.0..=hr.max.x - 6.0, hr.center().y, egui::Stroke::new(1.0, t.divider));
                             ui.add_space(8.0);
                         }
-                        // Crisp muted uppercase RUSTUDIO section header (matching Start Page JUMP TO)
+                        // Crisp muted uppercase RFORGE section header (matching Start Page JUMP TO)
                         let (hdr_r, _) = ui.allocate_exact_size(Vec2::new(row_w, 20.0), Sense::hover());
                         let mut job = egui::text::LayoutJob::default();
                         job.append(
-                            "RUSTUDIO",
+                            "RFORGE",
                             0.0,
                             egui::TextFormat {
                                 font_id: FontId::new(10.5, egui::FontFamily::Name("bold".into())),
@@ -1141,7 +1141,7 @@ impl Dialog {
         if page == "Rendering" {
             ui.horizontal_wrapped(|ui| {
                 ui.label(egui::RichText::new(rustudio_core::i18n::t("3D Render Scale, Anti-Aliasing, Quality Presets & Performance Overlay:")).small().color(t.text_muted));
-                if ui.button(rustudio_core::i18n::t("Open Rustudio Performance →")).clicked() {
+                if ui.button(rustudio_core::i18n::t("Open RForge Performance →")).clicked() {
                     self.page = RUSTUDIO_PERF_PAGE;
                 }
             });
@@ -1197,7 +1197,7 @@ impl Dialog {
             };
             ui.painter().rect_filled(r, 0.0, veil);
             ui.interact(r, egui::Id::new(("studio_settings_noeffect", i)), Sense::hover())
-                .on_hover_text(rustudio_core::i18n::t("No effect in rustudio yet (scripts can still read it through settings())"));
+                .on_hover_text(rustudio_core::i18n::t("No effect in RForge yet (scripts can still read it through settings())"));
         }
     }
 
@@ -1522,7 +1522,7 @@ const DESC_FONT: f32 = 11.0;
 
 impl Dialog {
     /// Dedicated Themes page: Import/Export XML action bar, Built-in Themes grid
-    /// (Dark, Light, seasonal Christmas [NEW!]), and Imported custom XML themes.
+    /// (Studio [default], Dark, Light, seasonal Christmas), and Imported custom XML themes.
     fn themes_page(&mut self, ui: &mut egui::Ui) {
         use crate::studio_ui::theme;
         let t = theme::current();
@@ -1615,6 +1615,7 @@ impl Dialog {
                 // Built-in cards
                 let show_christmas = theme::is_christmas_season() || active_id.eq_ignore_ascii_case("christmas");
                 let mut builtins: Vec<(&str, &str, Option<&str>, theme::ThemePalette)> = vec![
+                    ("studio", "Studio", Some("DEFAULT"), theme::studio_palette()),
                     ("dark", "Dark", None, theme::dark_palette()),
                     ("light", "Light", None, theme::light_palette()),
                 ];

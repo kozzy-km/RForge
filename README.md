@@ -1,125 +1,154 @@
 <p align="center">
-  <img src="assets/icons/rustudio-256.png" width="128" alt="rustudio icon">
+  <img src="assets/icons/rustudio-256.png" width="120" alt="RForge icon">
 </p>
 
-<h1 align="center">Rustudio Reforge (Android)</h1>
+<h1 align="center">RForge</h1>
 
 <p align="center">
-  <a href="https://discord.gg/8EX6cpgsRx"><img src="https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white" alt="Join the rustudio Discord"></a>
+  <a href="https://github.com/kozzy-km/RForge/releases"><img src="https://img.shields.io/badge/download-APK-00A2FF" alt="Download the APK"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
+  <a href="https://discord.gg/8EX6cpgsRx"><img src="https://img.shields.io/badge/Discord-community-5865F2?logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
-> **Rustudio Reforge** is a community fork of [GoyDevv/Rustudio-Android](https://github.com/GoyDevv/Rustudio-Android),
-> under `GPL-3.0-or-later` (see [NOTICE.md](NOTICE.md)). It installs
-> **side-by-side** with the original rustudio (package `com.rustudioreforge.androidapp`) and adds a
-> first-launch language picker with full-app localization in **10 languages** — English, Español,
-> Português, Français, Deutsch, Italiano, Русский, 日本語, 한국어 and 简体中文 — applied across the
-> entire app, including the Studio workspace, and changeable later in Settings. See
-> [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
->
-> **Download the APK:** every push runs Reforge's own CI
-> ([`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml)), which verifies the
-> build and unit tests and produces a downloadable universal (arm64 + x86_64) APK artifact
-> (`rustudio-reforge-v<version>-universal-release`). Tagged `v*` builds publish it to a GitHub
-> Release, which the in-app updater reads.
->
-> Thanks to https://github.com/rippelz/ for his awesome re work in Pc. please check out his repo and support him too, He is bringing it to iOS https://github.com/rustudio-org/rustudio/
+**RForge is a native Roblox Studio for Android, written in Rust** — open, edit
+and play Roblox places with real Luau, physics, characters and touch controls,
+right on your phone or tablet.
 
-**A native Android Roblox Studio, written in Rust.** Open, edit and save
-Roblox places, press Play and run them with real Luau, physics, characters,
-touch controls, and GUIs, directly on your Android device.
+It began as a fork of the excellent
+[**Rustudio-Android**](https://github.com/GoyDevv/Rustudio-Android) port, and it
+exists to do one thing well: **reshape that port into a cleaner, friendlier,
+fully multilingual Studio** that feels good to use on a small screen. RForge is
+a community project — every improvement is meant to give back to the same
+ecosystem it grew from.
 
+> Status: beta. It is a portable Studio experience, not a replacement for
+> desktop Studio, and it keeps getting better release by release.
 
-Rustudio is very much a beta/prototype on Android, but provides a portable Roblox Studio experience in your pocket.
+---
 
-![Editing a place in rustudio on Android](docs/images/android-editor.jpg)
+## Why RForge
 
-![Playing a test place in rustudio](docs/images/play.png)
+Upstream already brought Studio to Android. RForge focuses on the parts that
+make it *pleasant* to live in every day:
 
-> Contributions are super welcome — **please read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing** so your PR follows our architecture, mobile rules, and test checklist. Come hang out, ask for help or report bugs on the [Discord](https://discord.gg/8EX6cpgsRx).
+- **Speaks your language.** A first-launch language picker and full-app
+  translation in **10 languages** — English, Español, Português, Français,
+  Deutsch, Italiano, Русский, 日本語, 한국어 and 简体中文 — covering the Start
+  Page, ribbon, menus, panels, Settings and the bootstrapper. Switch any time in
+  **Settings → Interface → Language**. See [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
+- **A calm, Studio-style look.** RForge ships a clean **Studio** light theme by
+  default — soft white surfaces, near-black text and a restrained blue accent,
+  modeled on Roblox Studio and easy on the eyes. The original dark theme (and
+  Light, a seasonal Christmas theme, and your own imported XML themes) remain
+  one tap away in **Settings → Themes**.
+- **Installs beside the original.** Its own package identity means RForge lives
+  **side-by-side** with upstream rustudio, and its in-app updater reads
+  **RForge's own releases**, so an update replaces RForge in place — it never
+  installs the original next to it.
 
-## Features
+## Where RForge is headed
 
-- **Android Mobile UI (`com.rustudioreforge.androidapp`):** Native Vulkan/GLES3 mobile build with touch-friendly floating collapsible panels for Explorer, Properties, Output, and Toolbox.
-- **Localization (Reforge):** A clean first-launch language picker and full-app translation in 10 languages (including Español), covering the Start Page, Studio ribbon and menus, panels, Bootstrapper and Settings. Change it any time in Settings → rustudio → Interface → Language ([docs/LOCALIZATION.md](docs/LOCALIZATION.md)).
-- **Touch Controls:** Edit-mode virtual joystick, touch-look camera controls, and pinch-to-zoom gestures with clean multi-touch isolation so UI panels never leak into 3D navigation.
-- **Graphics & Performance:** Full user-controlled graphics settings with native Vulkan 1.1+ and OpenGL ES 3.0+ backends, tile-memory optimized render passes, SSAO, shadows, and a live performance overlay (see [docs/ANDROID.md](docs/ANDROID.md)).
-- **Editor:** Explorer, Properties, Output, script tabs, move/scale/rotate tools with drag duplication and selection rotation, pop-out panels, terrain brushes, threaded generation, and undo/redo.
-- **Files:** `.rbxl` / `.rbxlx` places and `.rbxm` / `.rbxmx` models, plus project folders (`*.project.json` with Rojo/Argon sync rules, `sourcemap.json`).
-- **Roblox Destinations:** Save to Roblox As and Publish As using your signed-in account. Browse personal, shared and group experiences in a searchable grid.
-- **Toolbox & Plugins:** Search the Creator Store, your Inventory, Recent, and Creations; insert models, meshes, images, audio, and run Roblox Studio plugins.
-- **Play / Run:** Run places with separate server and client, remotes, physics solver, R15/R6 characters with climbing and held jump, sounds, tweens, and 2D/3D GUIs.
-- **Luau:** Real Luau VM with extensive engine API coverage (see [docs/ENGINE-GAPS.md](docs/ENGINE-GAPS.md)).
-- **Roblox Account:** Open your cloud places, load assets and avatars, use DataStores, and join Team Create sessions.
+The north star is a Studio that respects the fact that you are holding the real
+target device. Near-term work includes a **local file handoff** — share the
+current `.rbxl` / `.rbxm` straight to another app, or send it to a PC on the same
+Wi-Fi by scanning a QR — so your work is never trapped on the phone. Ideas and
+contributions are welcome on the [Discord](https://discord.gg/8EX6cpgsRx) and in
+issues.
 
-## Download & Install
+---
 
-Prebuilt APKs (`arm64-v8a` for physical devices, `x86_64` for emulators) are available on the [Releases page](https://github.com/GoyDevv/Rustudio-Android/releases).
+## What you can do
 
-### Installing the APK
+- **Edit** with Explorer, Properties, Output and script tabs; move / scale /
+  rotate tools with drag-duplicate; terrain brushes; pop-out panels; undo/redo.
+- **Play / Run** places with separate server and client, remotes, a physics
+  solver, R15/R6 characters, sounds, tweens and 2D/3D GUIs.
+- **Script** in real Luau with broad engine-API coverage
+  ([docs/ENGINE-GAPS.md](docs/ENGINE-GAPS.md)).
+- **Touch-first** controls: an edit-mode joystick, touch-look camera and
+  pinch-to-zoom, with multi-touch isolation so panels never leak into 3D
+  navigation.
+- **Files**: `.rbxl` / `.rbxlx` places, `.rbxm` / `.rbxmx` models, and project
+  folders (`*.project.json` with Rojo/Argon sync rules).
+- **Roblox cloud**: open your places, save/publish to your experiences, browse
+  the Creator Store and your inventory, load assets and avatars, use DataStores
+  and join Team Create.
+- **Graphics** you control: native Vulkan 1.1+ / OpenGL ES 3.0+, tile-memory
+  optimized passes, SSAO, shadows and a live performance overlay
+  ([docs/ANDROID.md](docs/ANDROID.md)).
 
-- **On Device:** Download `rustudio-android-arm64-v8a.apk` to your phone or tablet and open it to install.
-- **Via ADB:**
-  ```bash
-  adb install rustudio-android-arm64-v8a.apk
-  ```
-- For Android emulators on PC, install `rustudio-android-x86_64.apk`.
+## Get RForge
 
+Every push builds a universal (**arm64-v8a + x86_64**) APK in
+[CI](.github/workflows/android-apk.yml); tagged `v*` builds publish it to the
+[Releases page](https://github.com/kozzy-km/RForge/releases), which the in-app
+updater reads.
 
-### Building from Source
+1. Download `rforge-v<version>-universal-release.apk` from Releases.
+2. Open it on your device to install (or `adb install <apk>`).
 
-To build the Android APK from source, you need a stable Rust toolchain (1.95+) and Android NDK/SDK setup:
+### Build from source
+
+Requires a stable Rust toolchain (1.95+) and the Android NDK/SDK:
 
 ```bash
-# Add Android target
 rustup target add aarch64-linux-android
-
-# Install xbuild
 cargo install xbuild
-
-# Build release APK
-CARGO_PROFILE_RELEASE_LTO=thin x build -p rustudio-android --platform android --arch arm64 --format apk --release
+CARGO_PROFILE_RELEASE_LTO=thin x build -p rustudio-android \
+  --platform android --arch arm64 --format apk --release
 ```
 
-Detailed instructions for Android NDK/SDK setup, touch input architecture, and device debugging can be found in [docs/ANDROID.md](docs/ANDROID.md).
-
-## Platforms
-
-| Platform | Target Architecture | Graphics API | Status |
-|---|---|---|---|
-| Android Physical Devices | `arm64-v8a` | Vulkan 1.1+ / OpenGL ES 3.0+ | Supported |
-| Android Emulator | `x86_64` | Vulkan / OpenGL ES 3.0+ | Supported |
+Full NDK/SDK setup, touch architecture and device debugging live in
+[docs/ANDROID.md](docs/ANDROID.md).
 
 ## Signing in
 
-Everything works signed out. To open your cloud places or load private assets, sign in with your Roblox session: tap the account button at the top right and choose **Sign in with your browser** (rustudio displays a code that you confirm on roblox.com in your mobile browser) or supply a `.ROBLOSECURITY` cookie. Details are in [docs/AUTH.md](docs/AUTH.md).
+Everything works signed out. To open cloud places or load private assets, tap
+the account button (top right) and choose **Sign in with your browser** — RForge
+shows a code you confirm on roblox.com — or supply a `.ROBLOSECURITY` cookie.
+Details in [docs/AUTH.md](docs/AUTH.md).
 
-## Credits & Acknowledgements
+## Credits
 
-- See [CREDITS.md](CREDITS.md) for full asset attributions, licenses, and vendored crate references.
+RForge stands on the shoulders of:
+
+- [**Rustudio-Android**](https://github.com/GoyDevv/Rustudio-Android) by GoyDevv —
+  the Android port this project forks and builds upon. Thank you.
+- [**rustudio**](https://github.com/rustudio-org/rustudio/) by
+  [rippelz](https://github.com/rippelz/) — the desktop original, now also heading
+  to iOS. Please check out and support that work too.
+
+Full asset, license and vendored-crate attributions are in
+[CREDITS.md](CREDITS.md) and [NOTICE.md](NOTICE.md).
 
 ## Contributing
 
-Interested in contributing? **Please read [CONTRIBUTING.md](CONTRIBUTING.md) first** — it covers Android build setup, mobile engineering rules, required test checklists, and pull request guidelines.
+Contributions are very welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
+first — it covers the architecture, mobile/graphics rules and the test
+checklist — then say hi on the [Discord](https://discord.gg/8EX6cpgsRx).
 
-## Docs
+## Roblox Terms of Use & compliance
 
-- [docs/ANDROID.md](docs/ANDROID.md): Android build, touch controls, and mobile architecture.
-- [CONTRIBUTING.md](CONTRIBUTING.md): How to contribute, mobile/graphics rules, and PR checklist.
-- [docs/DEVELOPING.md](docs/DEVELOPING.md): Workspace layout, command-line options, and tests.
-- [docs/MECHANICS.md](docs/MECHANICS.md): Every tuning number and where it comes from.
-- [docs/ENGINE-GAPS.md](docs/ENGINE-GAPS.md): Missing Luau engine API tracker.
-- [docs/TEAMCREATE.md](docs/TEAMCREATE.md): Team Create protocol and networking.
-
-## Roblox Terms of Use & Compliance Policy
-
-We strictly respect Roblox's Terms of Use and **do not tolerate** rule-breaking, unauthorized live-server Roblox clients, game ripping (`saveinstance`), or anti-cheat/DRM circumvention. This repository is strictly for legitimate local editing, local Play testing, and authorized Roblox Cloud / Team Create workflows. We do not support or associate with forks or contributors that violate Roblox's Terms of Use.
+RForge strictly respects Roblox's Terms of Use. It is for legitimate local
+editing, local Play testing, and authorized Roblox Cloud / Team Create
+workflows only. We do not tolerate unauthorized live-server clients, game
+ripping (`saveinstance`), or anti-cheat/DRM circumvention, and we do not
+associate with forks or contributors that break those rules.
 
 ## Not affiliated with Roblox
 
-rustudio is an independent project. It is not made, endorsed or supported by Roblox Corporation. "Roblox" and "Roblox Studio" are trademarks of Roblox Corporation.
-
-This repository doesn't redistribute Roblox Studio or its content. Studio's built-in content (fonts, textures, avatar parts, `ReflectionMetadata.xml`) is downloaded from Roblox's CDN on first launch and is never redistributed here.
+RForge is an independent project, not made, endorsed or supported by Roblox
+Corporation. "Roblox" and "Roblox Studio" are trademarks of Roblox Corporation.
+This repository does not redistribute Roblox Studio or its content; Studio's
+built-in content (fonts, textures, avatar parts, `ReflectionMetadata.xml`) is
+downloaded from Roblox's CDN on first launch and is never redistributed here.
 
 ## License
 
-GNU General Public License v3.0 or later (`GPL-3.0-or-later`, see [LICENSE](LICENSE)), with a GPLv3 Section 7 linking exception for the optional Discord Social SDK. **Rustudio Reforge (this fork), like upstream Rustudio-Android, is not dual-licensed under MIT**: all Reforge modifications, the Android port code, and distributed builds are governed strictly by `GPL-3.0-or-later`. See [NOTICE.md](NOTICE.md) for the fork's attribution and licensing. [LICENSE-MIT](LICENSE-MIT) is retained solely to satisfy the original upstream MIT copyright and permission notice requirement for the pre-fork baseline; vendored crates in `vendor/` keep their own licenses.
+[**GPL-3.0-or-later**](LICENSE), with a GPLv3 Section 7 linking exception for the
+optional Discord Social SDK. Like upstream Rustudio-Android, RForge is **not**
+dual-licensed under MIT: all RForge modifications, the Android port code and
+distributed builds are governed by `GPL-3.0-or-later`. [LICENSE-MIT](LICENSE-MIT)
+is retained only to satisfy the original upstream MIT notice for the pre-fork
+baseline; vendored crates in `vendor/` keep their own licenses. See
+[NOTICE.md](NOTICE.md).

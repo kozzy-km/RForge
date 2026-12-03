@@ -420,7 +420,7 @@ pub enum PendingAction {
     /// File > Close Place: back to the Start Page.
     Close,
     Quit,
-    /// File > Restart rustudio: a fresh process on the same place.
+    /// File > Restart RForge: a fresh process on the same place.
     Restart,
 }
 
@@ -675,7 +675,7 @@ impl RustudioApp {
             import_3d_settings: crate::import_studio::Import3DSettings::default(),
         };
         ed.info(format!(
-            "rustudio {} ready. Reflection database has {} classes.",
+            "RForge {} ready. Reflection database has {} classes.",
             env!("CARGO_PKG_VERSION"),
             doc::db().classes.len()
         ));
@@ -3087,7 +3087,7 @@ impl Editor {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.colored_label(
                                             pal.warning,
-                                            "Restart rustudio for all beta feature changes to take effect.",
+                                            "Restart RForge for all beta feature changes to take effect.",
                                         );
                                         if ui
                                             .add(egui::Button::new("Restart Now").min_size(egui::vec2(88.0, 26.0)))
@@ -4294,7 +4294,7 @@ impl Editor {
                     .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                     .max_width(420.0)
                     .show(ctx, |ui| {
-                        ui.label("Rustudio could not download Roblox Studio's built-in assets (default character, player scripts, fonts, and textures) over the network.");
+                        ui.label("RForge could not download Roblox Studio's built-in assets (default character, player scripts, fonts, and textures) over the network.");
                         ui.add_space(6.0);
                         ui.label(egui::RichText::new(err).small().weak());
                         ui.add_space(10.0);
@@ -5359,7 +5359,7 @@ impl RustudioApp {
                         ui.add_space(8.0);
                         ui.label(
                             egui::RichText::new(
-                                "Show your friends what you're building in RustudioAndroid on your Discord profile (e.g. \"Editing Baseplate\"). You can change this anytime in Studio Settings → Interface.",
+                                "Show your friends what you're building in RForge on your Discord profile (e.g. \"Editing Baseplate\"). You can change this anytime in Studio Settings → Interface.",
                             )
                             .size(12.5)
                             .color(theme::current().text_dim),
@@ -5764,7 +5764,7 @@ impl RustudioApp {
                 crate::studio_settings::ThemeUiAction::ImportXmlTheme => {
                     let req = Request::new()
                         .set_title("Import XML Theme")
-                        .add_filter("Rustudio XML Theme", &["xml"]);
+                        .add_filter("RForge XML Theme", &["xml"]);
                     self.ed.dialogs.start(Purpose::ImportXmlTheme, req, Kind::PickFile);
                 }
                 crate::studio_settings::ThemeUiAction::ExportXmlThemeDocs => {
@@ -5918,7 +5918,7 @@ impl RustudioApp {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         crate::icons::logo(ui, 18.0);
                         ui.label(
-                            RichText::new("rustudio")
+                            RichText::new("RForge")
                                 .size(14.0)
                                 .strong()
                                 .color(theme::current().text),
@@ -7306,7 +7306,7 @@ impl Editor {
                     });
                     let pill_size = Vec2::new((text_w + 38.0).max(128.0), 30.0);
                     let (r, resp) = ui.allocate_exact_size(pill_size, Sense::click());
-                    let resp = resp.on_hover_text("Return to Rustudio GUI (Esc)");
+                    let resp = resp.on_hover_text("Return to RForge GUI (Esc)");
                     let radius = pill_size.y * 0.5;
                     let down_on = resp.is_pointer_button_down_on();
                     let bg = if down_on {

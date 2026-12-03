@@ -1,6 +1,6 @@
-# Contributing to rustudio
+# Contributing to RForge
 
-Thank you for contributing to **rustudio**! Please read this guide carefully before opening an issue or pull request so your changes fit cleanly into the codebase and pass all checks.
+Thank you for contributing to **RForge**! Please read this guide carefully before opening an issue or pull request so your changes fit cleanly into the codebase and pass all checks.
 
 ## Table of Contents
 
