@@ -1026,7 +1026,7 @@ impl Dialog {
                     ui.painter().text(
                         Pos2::new(text_x, r.center().y),
                         egui::Align2::LEFT_CENTER,
-                        page_name(i),
+                        rustudio_core::i18n::t(page_name(i)),
                         FontId::proportional(FONT),
                         fg,
                     );
@@ -1140,8 +1140,8 @@ impl Dialog {
         let page = PAGES[self.page];
         if page == "Rendering" {
             ui.horizontal_wrapped(|ui| {
-                ui.label(egui::RichText::new("3D Render Scale, Anti-Aliasing, Quality Presets & Performance Overlay:").small().color(t.text_muted));
-                if ui.button("Open Rustudio Performance →").clicked() {
+                ui.label(egui::RichText::new(rustudio_core::i18n::t("3D Render Scale, Anti-Aliasing, Quality Presets & Performance Overlay:")).small().color(t.text_muted));
+                if ui.button(rustudio_core::i18n::t("Open Rustudio Performance →")).clicked() {
                     self.page = RUSTUDIO_PERF_PAGE;
                 }
             });
@@ -1154,7 +1154,7 @@ impl Dialog {
         // the first column to its contents).
         let label_w = rows
             .iter()
-            .map(|&i| ui.fonts_mut(|f| f.layout_no_wrap(DEFS[i].label.to_string(), font.clone(), t.text).size().x))
+            .map(|&i| ui.fonts_mut(|f| f.layout_no_wrap(rustudio_core::i18n::t(DEFS[i].label).into_owned(), font.clone(), t.text).size().x))
             .fold(0.0f32, f32::max);
         let col = (22.0 + label_w + 18.0).min((w * 0.54).max(160.0));
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -1168,7 +1168,7 @@ impl Dialog {
                 cat = d.cat;
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
                 let open = !self.collapsed.contains(&(self.page, cat));
-                paint_category(ui, r, cat, open);
+                paint_category(ui, r, &rustudio_core::i18n::t(cat), open);
                 if resp.clicked() {
                     if open {
                         self.collapsed.insert((self.page, cat));
@@ -1197,7 +1197,7 @@ impl Dialog {
             };
             ui.painter().rect_filled(r, 0.0, veil);
             ui.interact(r, egui::Id::new(("studio_settings_noeffect", i)), Sense::hover())
-                .on_hover_text("No effect in rustudio yet (scripts can still read it through settings())");
+                .on_hover_text(rustudio_core::i18n::t("No effect in rustudio yet (scripts can still read it through settings())"));
         }
     }
 
@@ -1217,7 +1217,7 @@ impl Dialog {
             Pos2::new(r.min.x + 22.0, inner.min.y),
             Pos2::new((r.min.x + 22.0 + (col - 28.0).max(1.0)).min(r.min.x + col - 6.0), inner.max.y),
         );
-        paint_clipped_label(ui, &p, label_rect, d.label, font.clone(), tc);
+        paint_clipped_label(ui, &p, label_rect, &rustudio_core::i18n::t(d.label), font.clone(), tc);
         let v = store().read().unwrap().vals[i].clone();
         let vx = r.min.x + col;
         let vr = Rect::from_min_max(Pos2::new(vx, inner.min.y), inner.max);
@@ -1817,7 +1817,7 @@ impl Dialog {
         let font = FontId::proportional(FONT);
         let label_w = rows
             .iter()
-            .map(|&i| ui.fonts_mut(|f| f.layout_no_wrap(OPTS[i].label.to_string(), font.clone(), t.text).size().x))
+            .map(|&i| ui.fonts_mut(|f| f.layout_no_wrap(rustudio_core::i18n::t(OPTS[i].label).into_owned(), font.clone(), t.text).size().x))
             .fold(0.0f32, f32::max);
         let col = (22.0 + label_w + 18.0).min((w * 0.54).max(160.0));
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -1831,7 +1831,7 @@ impl Dialog {
                 cat = o.cat;
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
                 let open = !self.collapsed.contains(&(self.page, cat));
-                paint_category(ui, r, cat, open);
+                paint_category(ui, r, &rustudio_core::i18n::t(cat), open);
                 if resp.clicked() {
                     if open {
                         self.collapsed.insert((self.page, cat));
@@ -1847,7 +1847,7 @@ impl Dialog {
             let inactive = rs::inactive(o);
             let locked = env.is_some();
             let disabled = locked || inactive.is_some();
-            let mut note = o.desc.to_string();
+            let mut note = rustudio_core::i18n::t(o.desc).into_owned();
             if let Some(e) = env {
                 note = format!("Set by {e} (the environment wins over this setting). {note}");
             } else if let Some(reason) = inactive {
@@ -1896,7 +1896,7 @@ impl Dialog {
                 Pos2::new(r.min.x + 22.0, top.min.y),
                 Pos2::new((r.min.x + 22.0 + (col - 28.0).max(1.0)).min(r.min.x + col - 6.0), top.max.y),
             );
-            paint_clipped_label(ui, &p, label_rect, o.label, font.clone(), tc);
+            paint_clipped_label(ui, &p, label_rect, &rustudio_core::i18n::t(o.label), font.clone(), tc);
             p.galley(Pos2::new(r.min.x + 22.0, top.max.y + 4.0), galley, t.text_muted);
             let vx = r.min.x + col;
             let vr = Rect::from_min_max(Pos2::new(vx, top.min.y), Pos2::new(top.max.x, top.max.y - 1.0));

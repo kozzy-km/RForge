@@ -2,12 +2,26 @@
   <img src="assets/icons/rustudio-256.png" width="128" alt="rustudio icon">
 </p>
 
-<h1 align="center">rustudio (Android)</h1>
+<h1 align="center">Rustudio Reforge (Android)</h1>
 
 <p align="center">
   <a href="https://discord.gg/8EX6cpgsRx"><img src="https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white" alt="Join the rustudio Discord"></a>
 </p>
 
+> **Rustudio Reforge** is a community fork of [GoyDevv/Rustudio-Android](https://github.com/GoyDevv/Rustudio-Android),
+> under `GPL-3.0-or-later` (see [NOTICE.md](NOTICE.md)). It installs
+> **side-by-side** with the original rustudio (package `com.rustudioreforge.androidapp`) and adds a
+> first-launch language picker with full-app localization in **10 languages** — English, Español,
+> Português, Français, Deutsch, Italiano, Русский, 日本語, 한국어 and 简体中文 — applied across the
+> entire app, including the Studio workspace, and changeable later in Settings. See
+> [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
+>
+> **Download the APK:** every push runs Reforge's own CI
+> ([`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml)), which verifies the
+> build and unit tests and produces a downloadable universal (arm64 + x86_64) APK artifact
+> (`rustudio-reforge-v<version>-universal-release`). Tagged `v*` builds publish it to a GitHub
+> Release, which the in-app updater reads.
+>
 > Thanks to https://github.com/rippelz/ for his awesome re work in Pc. please check out his repo and support him too, He is bringing it to iOS https://github.com/rustudio-org/rustudio/
 
 **A native Android Roblox Studio, written in Rust.** Open, edit and save
@@ -25,7 +39,8 @@ Rustudio is very much a beta/prototype on Android, but provides a portable Roblo
 
 ## Features
 
-- **Android Mobile UI (`com.logosforgestudios.rustudio`):** Native Vulkan/GLES3 mobile build with touch-friendly floating collapsible panels for Explorer, Properties, Output, and Toolbox.
+- **Android Mobile UI (`com.rustudioreforge.androidapp`):** Native Vulkan/GLES3 mobile build with touch-friendly floating collapsible panels for Explorer, Properties, Output, and Toolbox.
+- **Localization (Reforge):** A clean first-launch language picker and full-app translation in 10 languages (including Español), covering the Start Page, Studio ribbon and menus, panels, Bootstrapper and Settings. Change it any time in Settings → rustudio → Interface → Language ([docs/LOCALIZATION.md](docs/LOCALIZATION.md)).
 - **Touch Controls:** Edit-mode virtual joystick, touch-look camera controls, and pinch-to-zoom gestures with clean multi-touch isolation so UI panels never leak into 3D navigation.
 - **Graphics & Performance:** Full user-controlled graphics settings with native Vulkan 1.1+ and OpenGL ES 3.0+ backends, tile-memory optimized render passes, SSAO, shadows, and a live performance overlay (see [docs/ANDROID.md](docs/ANDROID.md)).
 - **Editor:** Explorer, Properties, Output, script tabs, move/scale/rotate tools with drag duplication and selection rotation, pop-out panels, terrain brushes, threaded generation, and undo/redo.
@@ -107,4 +122,4 @@ This repository doesn't redistribute Roblox Studio or its content. Studio's buil
 
 ## License
 
-GNU General Public License v3.0 or later (`GPL-3.0-or-later`, see [LICENSE](LICENSE)), with a GPLv3 Section 7 linking exception for the optional Discord Social SDK. **Rustudio-Android is not dual-licensed under MIT**: all Rustudio-Android modifications, Android port code, and distributed builds are governed strictly by `GPL-3.0-or-later`. [LICENSE-MIT](LICENSE-MIT) is retained solely to satisfy the original upstream MIT copyright and permission notice requirement for the pre-fork baseline; vendored crates in `vendor/` keep their own licenses.
+GNU General Public License v3.0 or later (`GPL-3.0-or-later`, see [LICENSE](LICENSE)), with a GPLv3 Section 7 linking exception for the optional Discord Social SDK. **Rustudio Reforge (this fork), like upstream Rustudio-Android, is not dual-licensed under MIT**: all Reforge modifications, the Android port code, and distributed builds are governed strictly by `GPL-3.0-or-later`. See [NOTICE.md](NOTICE.md) for the fork's attribution and licensing. [LICENSE-MIT](LICENSE-MIT) is retained solely to satisfy the original upstream MIT copyright and permission notice requirement for the pre-fork baseline; vendored crates in `vendor/` keep their own licenses.

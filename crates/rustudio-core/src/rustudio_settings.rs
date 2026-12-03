@@ -79,6 +79,22 @@ pub struct Opt {
 
 pub const SOLVERS: &[(&str, &str)] = &[("studio", "Studio solver (default)"), ("rapier", "Legacy (rapier)")];
 
+/// UI languages offered in the first-launch picker and Settings, in picker
+/// order. The shown text is each language's own name (never translated).
+/// Must stay in sync with `crate::i18n::Language::ALL`.
+pub const LANGUAGES: &[(&str, &str)] = &[
+    ("en", "English"),
+    ("es", "Español"),
+    ("pt", "Português"),
+    ("fr", "Français"),
+    ("de", "Deutsch"),
+    ("it", "Italiano"),
+    ("ru", "Русский"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+    ("zh", "简体中文"),
+];
+
 /// Implementation choice for a tool that exists both natively in rustudio and
 /// as a Roblox Studio built-in plugin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -347,6 +363,14 @@ pub const OPTS: &[Opt] = &[
     Opt { key: "present", cat: "Performance", label: "Presentation", desc: "Uncapped (Max FPS) disables vsync wait (Immediate / Mailbox when supported, safe FIFO fallback) to push every possible frame. Low latency shows each finished frame at the next screen refresh without waiting for one, like Studio, and paces redraws to the frame limit. Wait for vsync blocks each frame on the refresh. Applies after a restart.", env: "RUSTUDIO_PERF_PRESENT", kind: OptKind::Choice(&[("novsync", "Uncapped (Max FPS)"), ("mailbox", "Low latency"), ("fifo", "Wait for vsync")]) },
     Opt { key: "idle", cat: "Performance", label: "Idle grass animation", desc: "Pauses grass animation redraws while the editor is idle.", env: "RUSTUDIO_PERF_IDLE", kind: OptKind::Choice(&[("animate", "Animate"), ("pause", "Pause when idle")]) },
     Opt { key: "background", cat: "Performance", label: "Hidden window", desc: "Keeps a running playtest and Team Create going while the window is on another workspace or minimized, without drawing (as Studio does behind other windows). Pause freezes them until the window shows again.", env: "RUSTUDIO_PERF_BACKGROUND", kind: OptKind::Choice(&[("run", "Keep running"), ("pause", "Pause")]) },
+    Opt {
+        key: "language",
+        cat: "Interface",
+        label: "Language",
+        desc: "Change the language used across the app.",
+        env: "RUSTUDIO_LANG",
+        kind: OptKind::Choice(LANGUAGES),
+    },
     Opt {
         key: "mobile_floating_windows",
         cat: "Interface",
@@ -1678,6 +1702,7 @@ pub fn set_int(key: &str, v: u64) {
 
 pub fn shown(o: &Opt) -> Shown {
     match o.key {
+        "language" => Shown::Choice(language_choice_index()),
         "perf_overlay" => Shown::Bool(perf_overlay_enabled()),
         "mobile_floating_windows" => Shown::Bool(mobile_floating_windows()),
         "editor_joystick" => Shown::Bool(joystick_enabled()),
@@ -1789,12 +1814,29 @@ pub fn parse_fps(v: &str) -> Option<f32> {
 }
 
 pub fn set_choice(key: &str, v: &str, default: &str) {
+    // The UI language applies immediately and persists through i18n (which
+    // also flushes), so it survives an Android process death right away.
+    if key == "language" {
+        if let Some(lang) = crate::i18n::Language::from_code(v) {
+            crate::i18n::set_and_persist(lang);
+        }
+        return;
+    }
     let v = normalize_choice_value(key, v);
     let default = choice_default(key).unwrap_or_else(|| normalize_choice_value(key, default));
     if key == "quality" {
         set_edit_quality_level(None);
     }
     set(key, (v != default).then(|| Value::String(v.to_string())));
+}
+
+/// The index of the active UI language in [`LANGUAGES`] (English = 0).
+fn language_choice_index() -> usize {
+    let cur = crate::i18n::current();
+    LANGUAGES
+        .iter()
+        .position(|(code, _)| *code == cur.code())
+        .unwrap_or(0)
 }
 
 pub fn set_path(key: &str, v: &str) {
@@ -1844,6 +1886,28 @@ pub fn set_last_seen_version(version: &str) {
     } else {
         set("last_seen_version", Some(Value::String(v.to_string())));
     }
+}
+
+/// The UI language code chosen in the first-launch language picker (e.g.
+/// `"en"`, `"es"`). `None` until the person picks one, which is what makes the
+/// picker appear on the very first launch. Persisted in rustudio-settings.json.
+pub fn language_code() -> Option<String> {
+    saved("language")
+        .and_then(|v| v.as_str().map(str::trim).map(str::to_string))
+        .filter(|s| !s.is_empty())
+}
+
+/// Persists the chosen UI language (and thereby marks the first-launch picker
+/// as answered). Flushes immediately so the choice survives an Android process
+/// death right after the picker, before the periodic flush would run.
+pub fn set_language_code(code: &str) {
+    let c = code.trim();
+    if c.is_empty() {
+        set("language", None);
+    } else {
+        set("language", Some(Value::String(c.to_string())));
+    }
+    flush();
 }
 
 #[cfg(test)]

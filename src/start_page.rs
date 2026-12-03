@@ -938,7 +938,7 @@ impl Editor {
         ui.add_space(18.0);
         ui.horizontal(|ui| {
             ui.add_space(6.0);
-            ui.label(RichText::new("JUMP TO").size(10.5).strong().color(theme::current().text_dim));
+            ui.label(RichText::new(rustudio_core::i18n::t("JUMP TO")).size(10.5).strong().color(theme::current().text_dim));
         });
         ui.add_space(6.0);
 
@@ -980,7 +980,7 @@ impl Editor {
                         ui.add_space(10.0);
                         ui.horizontal(|ui| {
                             ui.add_space(6.0);
-                            ui.label(RichText::new("GROUPS").size(10.5).strong().color(theme::current().text_dim));
+                            ui.label(RichText::new(rustudio_core::i18n::t("GROUPS")).size(10.5).strong().color(theme::current().text_dim));
                         });
                         ui.add_space(4.0);
                     }
@@ -1028,6 +1028,7 @@ impl Editor {
                     } else {
                         theme::current().text_muted
                     };
+                    let label = rustudio_core::i18n::t(&label);
                     let text = elide(ui.painter(), &label, &font, (r.max.x - x - 10.0).max(16.0));
                     ui.painter().text(
                         Pos2::new(x, r.center().y),
@@ -1081,7 +1082,7 @@ impl Editor {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Home").size(24.0).strong().color(theme::current().text));
+                    ui.label(RichText::new(rustudio_core::i18n::t("Home")).size(24.0).strong().color(theme::current().text));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if top_pill_button(ui, Some("refresh"), "Refresh", !self.start.busy()).clicked() {
                             todo.push(Do::Refresh);
@@ -1090,7 +1091,7 @@ impl Editor {
                             ui.add_space(6.0);
                             ui.spinner();
                             if self.cloud.busy() {
-                                ui.label(RichText::new("Opening…").color(theme::current().text_muted));
+                                ui.label(RichText::new(rustudio_core::i18n::t("Opening…")).color(theme::current().text_muted));
                             }
                         }
                     });
@@ -1124,7 +1125,7 @@ impl Editor {
     fn start_url_row(&mut self, ui: &mut egui::Ui, compact: bool, todo: &mut Vec<Do>) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            let prompt = if compact { "Place ID / URL:" } else { "Open by place ID or URL:" };
+            let prompt = if compact { rustudio_core::i18n::t("Place ID / URL:") } else { rustudio_core::i18n::t("Open by place ID or URL:") };
             ui.label(RichText::new(prompt).size(13.5).color(theme::current().text));
             let input_w = (ui.available_width() - 88.0).clamp(130.0, 340.0);
             let r = rounded_icon_input(
@@ -1178,7 +1179,7 @@ impl Editor {
         }
         let p = ui.painter();
         let font = egui::FontId::proportional(16.0);
-        let tr = p.text(Pos2::new(x, r.center().y), egui::Align2::LEFT_CENTER, title, font, theme::current().text);
+        let tr = p.text(Pos2::new(x, r.center().y), egui::Align2::LEFT_CENTER, rustudio_core::i18n::t(title), font, theme::current().text);
         let mut line_start = tr.max.x + 14.0;
         if let Some(n) = count {
             let cr = p.text(
@@ -1235,7 +1236,7 @@ impl Editor {
         if !(searching && recent.is_empty()) && self.fold_header(ui, "recent", "Recent", Some(recent.len().to_string()), todo) {
             if recent.is_empty() {
                 ui.label(
-                    RichText::new("Places you open from Roblox show up here.").color(theme::current().text_muted),
+                    RichText::new(rustudio_core::i18n::t("Places you open from Roblox show up here.")).color(theme::current().text_muted),
                 );
             } else {
                 let missing: Vec<u64> = recent
@@ -1269,7 +1270,7 @@ impl Editor {
                         todo.push(Do::Cloud(o.place_id, false));
                     }
                     r.context_menu(|ui| {
-                        if ui.button("Open").clicked() {
+                        if ui.button(rustudio_core::i18n::t("Open")).clicked() {
                             todo.push(Do::Cloud(o.place_id, false));
                             ui.close();
                         }
@@ -1374,7 +1375,7 @@ impl Editor {
 
         // Title; on the right, Reset once something was hidden or moved.
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Open a Template").size(16.5).strong().color(theme::current().text));
+            ui.label(RichText::new(rustudio_core::i18n::t("Open a Template")).size(16.5).strong().color(theme::current().text));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if (hidden_n > 0 || !self.start.tpl.order.is_empty())
                     && ui
@@ -1395,11 +1396,11 @@ impl Editor {
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new("Drop a .rbxl or .rbxlx file to add it as a template").color(theme::current().text));
+                    ui.label(RichText::new(rustudio_core::i18n::t("Drop a .rbxl or .rbxlx file to add it as a template")).color(theme::current().text));
                 });
         } else {
             ui.label(
-                RichText::new("See what's possible on Roblox in popular genres with our ready-made experiences, or start from scratch.")
+                RichText::new(rustudio_core::i18n::t("See what's possible on Roblox in popular genres with our ready-made experiences, or start from scratch."))
                     .size(13.0)
                     .color(theme::current().text_muted),
             );
@@ -1432,7 +1433,7 @@ impl Editor {
         // while searching).
         let add = !searching && tab.is_none();
         if list.is_empty() && !add {
-            ui.label(RichText::new("No Templates to display.").color(theme::current().text_muted));
+            ui.label(RichText::new(rustudio_core::i18n::t("No Templates to display.")).color(theme::current().text_muted));
             ui.add_space(14.0);
             return;
         }
@@ -1589,7 +1590,7 @@ impl Editor {
         };
         let resp = if dragging || carrying { resp } else { resp.on_hover_text(tip) };
         let menu = |ui: &mut egui::Ui, todo: &mut Vec<Do>, start: &mut StartPage| {
-            if ui.button("Open").clicked() {
+            if ui.button(rustudio_core::i18n::t("Open")).clicked() {
                 match e {
                     Entry::Roblox(t) => todo.push(Do::Template(t.clone())),
                     Entry::Custom(c) => todo.push(Do::TemplateCustom(c.clone())),
@@ -1654,7 +1655,7 @@ impl Editor {
             .cloned()
             .collect();
         if files.is_empty() {
-            ui.label(RichText::new("Files and folders you open show up here.").color(theme::current().text_muted));
+            ui.label(RichText::new(rustudio_core::i18n::t("Files and folders you open show up here.")).color(theme::current().text_muted));
             return;
         }
         let w = ui.available_width().min(900.0);
@@ -1717,7 +1718,7 @@ impl Editor {
                 }
             }
             resp.context_menu(|ui| {
-                if ui.add_enabled(exists, egui::Button::new("Open")).clicked() {
+                if ui.add_enabled(exists, egui::Button::new(rustudio_core::i18n::t("Open"))).clicked() {
                     todo.push(Do::OpenFile(Some(p.clone())));
                     ui.close();
                 }
@@ -1736,7 +1737,7 @@ impl Editor {
 
     fn start_signed_out_or_loading(&self, ui: &mut egui::Ui, todo: &mut Vec<Do>) {
         if self.game.account.signed_in() {
-            ui.label(RichText::new("Loading…").color(theme::current().text_muted));
+            ui.label(RichText::new(rustudio_core::i18n::t("Loading…")).color(theme::current().text_muted));
         } else {
             ui.label(RichText::new(signed_out()).color(theme::current().text_muted));
             if ui.button("Sign in…").clicked() {
@@ -1851,7 +1852,7 @@ impl Editor {
             }
             r.context_menu(|ui| {
                 if let Some(p) = e.root_place_id {
-                    if ui.button("Open").clicked() {
+                    if ui.button(rustudio_core::i18n::t("Open")).clicked() {
                         todo.push(Do::Cloud(p, false));
                         ui.close();
                     }
@@ -1899,6 +1900,8 @@ fn ago(now: u64, then: u64) -> String {
 /// Lays `n` cards out in rows that fill the width.
 /// Cards per row at the current width.
 fn top_pill_button(ui: &mut egui::Ui, icon: Option<&str>, label: &str, enabled: bool) -> egui::Response {
+    let label_cow = rustudio_core::i18n::t(label);
+    let label = label_cow.as_ref();
     let font = egui::FontId::proportional(13.0);
     let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), theme::current().text).size().x;
     let icon_w = if icon.is_some() { 20.0 } else { 0.0 };
@@ -1934,6 +1937,8 @@ fn sidebar_action_button(
     label: &str,
     primary: bool,
 ) -> egui::Response {
+    let label_cow = rustudio_core::i18n::t(label);
+    let label = label_cow.as_ref();
     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
     let hov = resp.hovered();
     let p = ui.painter();
@@ -1965,6 +1970,8 @@ fn sidebar_action_button(
 }
 
 fn accent_pill_button(ui: &mut egui::Ui, label: &str, enabled: bool, min_w: f32, h: f32) -> egui::Response {
+    let label_cow = rustudio_core::i18n::t(label);
+    let label = label_cow.as_ref();
     let font = egui::FontId::proportional(13.5);
     let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), theme::current().text_on_accent).size().x;
     let w = (text_w + 28.0).max(min_w);
@@ -1994,6 +2001,8 @@ fn accent_pill_button(ui: &mut egui::Ui, label: &str, enabled: bool, min_w: f32,
 }
 
 fn filter_pill(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {
+    let label_cow = rustudio_core::i18n::t(label);
+    let label = label_cow.as_ref();
     let font = egui::FontId::proportional(13.0);
     let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), theme::current().text_on_accent).size().x;
     let (r, resp) = ui.allocate_exact_size(Vec2::new(text_w + 26.0, 30.0), Sense::click());
@@ -2052,7 +2061,7 @@ fn rounded_icon_input(
             .frame(egui::Frame::NONE)
             .font(egui::FontId::proportional(13.0))
             .text_color(theme::current().text)
-            .hint_text(RichText::new(hint).color(theme::current().text_dim))
+            .hint_text(RichText::new(rustudio_core::i18n::t(hint)).color(theme::current().text_dim))
             .vertical_align(egui::Align::Center),
     );
     if clearable && !value.is_empty() {
@@ -2072,7 +2081,7 @@ fn rounded_icon_input(
 }
 
 fn pill_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
-    let b = egui::Button::new(RichText::new(label).size(13.0).color(theme::current().text))
+    let b = egui::Button::new(RichText::new(rustudio_core::i18n::t(label)).size(13.0).color(theme::current().text))
         .fill(theme::current().pill_bg)
         .stroke(Stroke::new(1.0, theme::current().border))
         .corner_radius(CornerRadius::same(8));

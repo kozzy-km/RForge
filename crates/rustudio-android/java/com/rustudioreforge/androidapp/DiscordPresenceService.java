@@ -1,4 +1,4 @@
-package com.logosforgestudios.rustudio;
+package com.rustudioreforge.androidapp;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -26,9 +26,9 @@ import android.util.Log;
  */
 public class DiscordPresenceService extends Service {
     public static final String ACTION_START =
-            "com.logosforgestudios.rustudio.action.DISCORD_PRESENCE_START";
+            "com.rustudioreforge.androidapp.action.DISCORD_PRESENCE_START";
     public static final String ACTION_STOP =
-            "com.logosforgestudios.rustudio.action.DISCORD_PRESENCE_STOP";
+            "com.rustudioreforge.androidapp.action.DISCORD_PRESENCE_STOP";
 
     private static final String TAG = "RustudioDiscord";
     private static final String CHANNEL_ID = "rustudio_discord_presence";

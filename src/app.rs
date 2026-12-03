@@ -427,6 +427,9 @@ pub enum PendingAction {
 pub struct RustudioApp {
     watchdog: crate::frame_watchdog::Watchdog,
     updater: crate::update::Updater,
+    /// First-launch language picker (src/language_picker.rs): shown once before
+    /// the Bootstrapper / Start Page until a language is chosen.
+    language_picker: crate::language_picker::LanguagePicker,
     changelog_screen: crate::changelog_screen::ChangelogScreen,
     crash_dialog: crate::crash_dialog::CrashDialogState,
     pub(crate) last_ui_frame: Option<Instant>,
@@ -820,6 +823,18 @@ impl RustudioApp {
         RustudioApp {
             watchdog: crate::frame_watchdog::Watchdog::new(egui_ctx.clone()),
             updater: crate::update::Updater::start(),
+            language_picker: {
+                // Apply any persisted language app-wide first. The picker shows
+                // only on a plain interactive launch with no language chosen yet
+                // (headless / test / screenshot runs never block on it).
+                let chosen = rustudio_core::i18n::load_from_settings();
+                let interactive = !ed.harness.run.no_ui && ed.harness.plain();
+                if interactive && !chosen {
+                    crate::language_picker::LanguagePicker::start()
+                } else {
+                    crate::language_picker::LanguagePicker::hidden()
+                }
+            },
             changelog_screen: {
                 let current_ver = env!("CARGO_PKG_VERSION");
                 let last_seen = rustudio_core::rustudio_settings::last_seen_version();
@@ -4504,7 +4519,7 @@ impl TabViewer for Viewer<'_> {
                 let title = self.ed.plugin_widget_title(*n);
                 tab_title_with_icon(icon, &title, None)
             }
-            other => tab_title_with_icon(icon, other.title(), None),
+            other => tab_title_with_icon(icon, &rustudio_core::i18n::t(other.title()), None),
         }
     }
 
@@ -5517,7 +5532,7 @@ impl RustudioApp {
         let bootstrapper_active = self.bootstrapper.is_active();
         #[cfg(not(target_os = "android"))]
         let bootstrapper_active = false;
-        if !bootstrapper_active {
+        if !bootstrapper_active && !self.language_picker.is_active() {
             if let crate::update::Action::Restart = self.updater.show(&ctx) {
                 ed.request(PendingAction::Restart);
             }
@@ -5769,6 +5784,13 @@ impl RustudioApp {
         if (ctx.zoom_factor() - ed.ui.zoom).abs() > 1e-3 {
             ctx.set_zoom_factor(ed.ui.zoom);
             ctx.request_repaint();
+        }
+        // First-launch language picker: blocks the Bootstrapper, Start Page and
+        // editor chrome until a language is chosen (then persisted app-wide).
+        if self.language_picker.is_active() {
+            self.language_picker.show(&ctx);
+            self.watchdog.complete();
+            return;
         }
         #[cfg(target_os = "android")]
         if self.bootstrapper.is_active() {

@@ -10,6 +10,7 @@
 use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::*;
+use rustudio_core::i18n::t;
 
 /// The hub's tabs, in SettingsHub's AddPage order, and its confirmation
 /// pages (ResetCharacter / LeaveGame).
@@ -291,7 +292,7 @@ impl Editor {
         );
         let buy = Rect::from_min_size(Pos2::new(x0 + 488.0, top + 199.0), Vec2::new(120.0, 40.0));
         clip.rect_filled(buy, CornerRadius::same(8), pal.accent);
-        clip.text(buy.center(), egui::Align2::CENTER_CENTER, "Buy items", font(&ctx, 14.0, Weight::Medium), pal.text_on_accent);
+        clip.text(buy.center(), egui::Align2::CENTER_CENTER, t("Buy items"), font(&ctx, 14.0, Weight::Medium), pal.text_on_accent);
         for i in 0..rows {
             let r = Rect::from_min_size(Pos2::new(x0, top + 257.0 + i as f32 * 116.0), Vec2::new(608.0, 100.0));
             clip.rect_filled(r, CornerRadius::same(6), pal.panel_alt);
@@ -305,7 +306,7 @@ impl Editor {
                 );
                 let p = match price {
                     Some(p) => format!("\u{23E3}{p}"),
-                    None => "Off sale".to_string(),
+                    None => t("Off sale").into_owned(),
                 };
                 clip.text(
                     Pos2::new(r.left() + 16.0, r.center().y + 12.0),
@@ -514,6 +515,8 @@ impl Editor {
     ) -> bool {
         let pal = crate::studio_ui::theme::current();
         let ctx = ui.ctx().clone();
+        let label_cow = t(label);
+        let label = label_cow.as_ref();
         let resp = ui.interact(r, ui.id().with(("game_menu", id)), Sense::click());
         rects.insert(id, r);
         let hovered = interactive && resp.hovered();
@@ -576,7 +579,7 @@ impl Editor {
             }
             let on = *p == page;
             let c = if on { pal.text } else { pal.text_muted };
-            let galley = painter.layout_no_wrap(name.to_string(), title.clone(), c);
+            let galley = painter.layout_no_wrap(t(name).into_owned(), title.clone(), c);
             // Icon 36 × 2/3 = 24, 10 px, the title; centred together.
             let icon_s = 24.0;
             let total = icon_s + 10.0 + galley.size().x;
@@ -666,7 +669,7 @@ impl Editor {
         let band = Rect::from_min_size(inner.min + Vec2::new(0.0, 10.0), Vec2::new(inner.width(), 200.0));
         let pal = crate::studio_ui::theme::current();
         let galley = painter.layout(
-            question.to_string(),
+            t(question).into_owned(),
             font(&ctx, 28.0, Weight::Bold),
             pal.text,
             band.width() - 40.0,
@@ -721,14 +724,14 @@ impl Editor {
                 p.text(
                     c + Vec2::new(0.0, 48.0),
                     egui::Align2::CENTER_CENTER,
-                    "No captures yet",
+                    t("No captures yet"),
                     font(&ctx, 18.0, Weight::Medium),
                     pal.text,
                 );
                 p.text(
                     c + Vec2::new(0.0, 76.0),
                     egui::Align2::CENTER_CENTER,
-                    "Screenshots you take in this experience show up here.",
+                    t("Screenshots you take in this experience show up here."),
                     font(&ctx, 16.0 * NOMINAL, Weight::Regular),
                     pal.text_muted,
                 );
@@ -839,7 +842,7 @@ impl Editor {
             p.text(
                 top + Vec2::new(w / 2.0, 40.0),
                 egui::Align2::CENTER_CENTER,
-                "No one else is here",
+                t("No one else is here"),
                 name_f,
                 pal.text_muted,
             );
@@ -889,7 +892,7 @@ impl Editor {
             p.text(
                 Pos2::new(r.min.x + 10.0, r.center().y),
                 egui::Align2::LEFT_CENTER,
-                text,
+                t(text),
                 label_f.clone(),
                 pal.text,
             );
@@ -1042,7 +1045,7 @@ impl Editor {
         p.text(
             r.center(),
             egui::Align2::CENTER_CENTER,
-            values[out.unwrap_or(index).min(n - 1)],
+            t(values[out.unwrap_or(index).min(n - 1)]),
             font(&ctx, 22.0 * NOMINAL, Weight::Regular),
             pal.text,
         );
@@ -1075,7 +1078,7 @@ impl Editor {
             p.text(
                 Pos2::new(r.min.x + 10.0, r.center().y),
                 egui::Align2::LEFT_CENTER,
-                *name,
+                t(*name),
                 label_f.clone(),
                 pal.text,
             );
@@ -1095,7 +1098,7 @@ impl Editor {
             p.text(
                 Pos2::new(d.min.x + 12.0, d.center().y),
                 egui::Align2::LEFT_CENTER,
-                *value,
+                t(*value),
                 font(&ctx, 22.0 * NOMINAL, Weight::Regular),
                 if dim { pal.text_dim } else { pal.text },
             );
@@ -1177,7 +1180,7 @@ impl Editor {
             p.text(
                 Pos2::new(x + 10.0, top.y + y + 15.0),
                 egui::Align2::LEFT_CENTER,
-                *title,
+                t(*title),
                 title_f.clone(),
                 pal.text,
             );
@@ -1188,7 +1191,7 @@ impl Editor {
                 p.text(
                     Pos2::new(r.min.x + 10.0, r.center().y),
                     egui::Align2::LEFT_CENTER,
-                    *action,
+                    t(*action),
                     title_f.clone(),
                     pal.text,
                 );

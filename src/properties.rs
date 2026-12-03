@@ -291,10 +291,11 @@ pub const PROPS_FILTER_ID: &str = "properties_filter";
 /// The Properties panel's title: Studio's "Properties - Class "Name"".
 pub fn panel_title(ed: &Editor) -> String {
     let sel = &ed.game.doc.selection;
+    let props = rustudio_core::i18n::t("Properties");
     match sel.first().and_then(|r| ed.game.doc.dom.get_by_ref(*r)) {
-        Some(i) if sel.len() > 1 => format!("Properties - {} \"{}\" (+{} more)", i.class, i.name, sel.len() - 1),
-        Some(i) => format!("Properties - {} \"{}\"", i.class, i.name),
-        None => "Properties".into(),
+        Some(i) if sel.len() > 1 => format!("{} - {} \"{}\" (+{} more)", props, i.class, i.name, sel.len() - 1),
+        Some(i) => format!("{} - {} \"{}\"", props, i.class, i.name),
+        None => props.into_owned(),
     }
 }
 

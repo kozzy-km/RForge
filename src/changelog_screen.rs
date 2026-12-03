@@ -14,7 +14,9 @@ use egui::{Color32, CornerRadius, FontId, RichText, Sense, Stroke, Vec2};
 
 use crate::studio_ui::theme;
 
-const RELEASES_FEED: &str = "https://api.github.com/repos/GoyDevv/Rustudio-Android/releases";
+// Reforge's own releases (see src/update.rs FEED): the post-update changelog
+// must read this fork's release notes, not upstream's.
+const RELEASES_FEED: &str = "https://api.github.com/repos/kozzy-km/rustudio-reforge/releases";
 const ANIM_DURATION_SECS: f32 = 0.22;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -30,7 +30,7 @@ Thank you for contributing to **rustudio**! Please read this guide carefully bef
 
 ### Android (`arm64-v8a`)
 
-- **Package ID**: `com.logosforgestudios.rustudio` (`crates/rustudio-android/manifest.yaml`)
+- **Package ID**: `com.rustudioreforge.androidapp` (`crates/rustudio-android/manifest.yaml`)
 - **Targets & tools**:
   ```bash
   rustup target add aarch64-linux-android
@@ -96,7 +96,7 @@ cargo test -p rustudio-render --lib -- render::gpu_tests::renderer_pipelines_bui
 ```
 
 If your PR touches Android:
-- Confirm `crates/rustudio-android/manifest.yaml` keeps `package: com.logosforgestudios.rustudio`.
+- Confirm `crates/rustudio-android/manifest.yaml` keeps `package: com.rustudioreforge.androidapp`.
 - Confirm the built APK contains only `lib/arm64-v8a/librustudio_android.so` (no Turnip/PanVK/adrenotools `.so` files).
 
 ---

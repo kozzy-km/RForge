@@ -21,6 +21,8 @@ pub fn menu_item(ui: &mut egui::Ui, label: &str, shortcut: &str, enabled: bool, 
 }
 
 pub(crate) fn menu_item_at(ui: &mut egui::Ui, label: &str, shortcut: &str, enabled: bool, checked: Option<bool>, col: f32, w: f32) -> egui::Response {
+    let label_cow = rustudio_core::i18n::t(label);
+    let label = label_cow.as_ref();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), sense);
     let p = ui.painter();
@@ -49,10 +51,10 @@ fn menu_metrics(ui: &egui::Ui, items: &[M]) -> (f32, f32) {
     for m in items {
         match m {
             M::I(l, k, _) => {
-                label = label.max(width(l));
+                label = label.max(width(rustudio_core::i18n::t(l).as_ref()));
                 sc = sc.max(width(&crate::studio_ui::shortcut_label(k)));
             }
-            M::Sub(l, _) => label = label.max(width(l) + 16.0),
+            M::Sub(l, _) => label = label.max(width(rustudio_core::i18n::t(l).as_ref()) + 16.0),
             M::S => {}
         }
     }
@@ -62,6 +64,7 @@ fn menu_metrics(ui: &egui::Ui, items: &[M]) -> (f32, f32) {
 
 /// A submenu title, indented like the items beside it (their check column).
 fn sub_label(label: &str) -> egui::RichText {
+    let label = rustudio_core::i18n::t(label);
     RichText::new(format!("\u{2007}\u{2007}\u{2007}{label}")).size(13.0)
 }
 
@@ -1403,7 +1406,7 @@ impl Editor {
         egui::MenuBar::new().ui(ui, |ui| {
             for (title, items) in MENUS {
                 let max_h = (ctx.content_rect().height() - 48.0).max(160.0);
-                let r = ui.menu_button(*title, |ui| {
+                let r = ui.menu_button(rustudio_core::i18n::t(*title), |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt(("menu_bar_scroll", *title))
                         .max_height(max_h)
