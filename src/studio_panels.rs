@@ -686,14 +686,17 @@ impl Editor {
         if live && (ctx.input(|i| i.key_pressed(egui::Key::Escape)) || outside) {
             close = true;
         }
+        let chose = chosen.is_some();
         if let Some(c) = chosen {
             self.insert_class(&c, pop.parent);
-        } else if !close {
-            if live {
-                self.ui.insert_popup = Some(pop);
-            } else {
-                self.ui.insert_popup_ghost = Some(pop);
-            }
+        }
+        if live && !close && !chose {
+            self.ui.insert_popup = Some(pop);
+        } else {
+            // Every other way out — dismissed, chosen, or already fading — hands
+            // the popup to the ghost so its exit actually plays. Dropping it here
+            // would leave window_fx reporting `Closing` with nothing to draw.
+            self.ui.insert_popup_ghost = Some(pop);
         }
     }
 
