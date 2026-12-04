@@ -420,6 +420,7 @@ mod tests {
 
     #[test]
     fn the_intro_hands_over_only_once_it_is_done_and_the_next_screen_is_ready() {
+        let _pin = crate::motion::test_support::pin(true);
         let ctx = egui::Context::default();
         let mut s = Splash::new(false);
         s.at = Instant::now() - std::time::Duration::from_secs_f32(INTRO_END + 0.1);

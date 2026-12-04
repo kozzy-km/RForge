@@ -232,6 +232,7 @@ mod tests {
 
     #[test]
     fn a_window_that_was_never_open_is_absent() {
+        let _pin = crate::motion::test_support::pin(true);
         let c = ctx();
         assert_eq!(phase(&c, "never", false).0, Phase::Absent);
         assert!(!is_present("never"));
@@ -239,6 +240,7 @@ mod tests {
 
     #[test]
     fn closing_keeps_drawing_then_stops() {
+        let _pin = crate::motion::test_support::pin(true);
         let c = ctx();
         let key = "closing_keeps_drawing";
         assert_eq!(phase(&c, key, true).0, Phase::Live);
@@ -258,6 +260,7 @@ mod tests {
 
     #[test]
     fn reopening_mid_fade_restarts_the_entrance() {
+        let _pin = crate::motion::test_support::pin(true);
         let c = ctx();
         let key = "reopening_mid_fade";
         phase(&c, key, true);
@@ -273,15 +276,12 @@ mod tests {
 
     #[test]
     fn motion_off_makes_closing_instant() {
-        let _guard = crate::motion::test_support::toggle_guard();
+        let _pin = crate::motion::test_support::pin(false);
         let c = ctx();
         let key = "motion_off_instant";
-        let was = crate::motion::enabled();
-        crate::motion::test_support::set_enabled(false);
         phase(&c, key, true);
         assert_eq!(phase(&c, key, false).0, Phase::Absent);
         assert!(!is_present(key));
-        crate::motion::test_support::set_enabled(was);
     }
 
     #[test]

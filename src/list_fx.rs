@@ -191,6 +191,7 @@ mod tests {
 
     #[test]
     fn first_call_seeds_every_row_as_present() {
+        let _pin = crate::motion::test_support::pin(true);
         let c = ctx();
         let id = "seed_test";
         forget(id);
@@ -203,6 +204,7 @@ mod tests {
 
     #[test]
     fn a_row_that_stops_matching_leaves_instead_of_vanishing() {
+        let _pin = crate::motion::test_support::pin(true);
         let c = ctx();
         let id = "leave_test";
         forget(id);
@@ -222,6 +224,7 @@ mod tests {
 
     #[test]
     fn a_new_match_starts_from_zero() {
+        let _pin = crate::motion::test_support::pin(true);
         let c = ctx();
         let id = "enter_test";
         forget(id);
@@ -237,6 +240,7 @@ mod tests {
 
     #[test]
     fn leaving_rows_are_capped() {
+        let _pin = crate::motion::test_support::pin(true);
         let c = ctx();
         let id = "cap_test";
         forget(id);
@@ -250,6 +254,7 @@ mod tests {
 
     #[test]
     fn a_returning_row_is_not_drawn_twice() {
+        let _pin = crate::motion::test_support::pin(true);
         let c = ctx();
         let id = "return_test";
         forget(id);
@@ -265,18 +270,18 @@ mod tests {
 
     #[test]
     fn motion_off_returns_exactly_the_matches() {
-        let _guard = crate::motion::test_support::toggle_guard();
         let c = ctx();
         let id = "off_test";
         forget(id);
         let keys = vec![key("Part"), key("Sound")];
-        rows(&c, id, &keys);
-        let was = crate::motion::enabled();
-        crate::motion::test_support::set_enabled(false);
+        {
+            let _pin = crate::motion::test_support::pin(true);
+            rows(&c, id, &keys);
+        }
+        let _pin = crate::motion::test_support::pin(false);
         let r = rows(&c, id, &[keys[0]]);
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].t, 1.0);
-        crate::motion::test_support::set_enabled(was);
         forget(id);
     }
 }

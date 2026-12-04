@@ -68,6 +68,28 @@ pub(crate) mod test_support {
     pub fn set_enabled(on: bool) {
         super::ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
     }
+
+    /// Hold the lock *and* pin the switch for the duration of a test, restoring
+    /// it on drop. Every test whose behaviour depends on the switch must use
+    /// this: taking the lock only in the test that turns motion *off* still
+    /// leaves the tests beside it reading whatever value that one left behind.
+    pub struct Pinned {
+        _lock: MutexGuard<'static, ()>,
+        prev: bool,
+    }
+
+    impl Drop for Pinned {
+        fn drop(&mut self) {
+            set_enabled(self.prev);
+        }
+    }
+
+    pub fn pin(on: bool) -> Pinned {
+        let lock = toggle_guard();
+        let prev = super::enabled();
+        set_enabled(on);
+        Pinned { _lock: lock, prev }
+    }
 }
 
 /// Re-reads the user's preference. Called once per frame (a single lock read),

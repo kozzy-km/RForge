@@ -267,9 +267,7 @@ mod tests {
 
     #[test]
     fn the_pill_travels_instead_of_teleporting() {
-        let _guard = crate::motion::test_support::toggle_guard();
-        let was = crate::motion::enabled();
-        crate::motion::test_support::set_enabled(true);
+        let _pin = crate::motion::test_support::pin(true);
         let c = Context::default();
         end();
         let first = Rect::from_min_size(Pos2::new(0.0, 100.0), egui::vec2(180.0, 34.0));
@@ -278,15 +276,12 @@ mod tests {
         assert_eq!(a.min.y, 100.0, "the first frame seeds the pill");
         let b = nav_pill(&c, Some(second)).unwrap();
         assert!(b.min.y > 100.0 && b.min.y < 200.0, "must be between, got {}", b.min.y);
-        crate::motion::test_support::set_enabled(was);
         end();
     }
 
     #[test]
     fn motion_off_snaps_the_pill_and_the_section() {
-        let _guard = crate::motion::test_support::toggle_guard();
-        let was = crate::motion::enabled();
-        crate::motion::test_support::set_enabled(false);
+        let _pin = crate::motion::test_support::pin(false);
         let c = Context::default();
         end();
         let r = Rect::from_min_size(Pos2::new(0.0, 140.0), egui::vec2(180.0, 34.0));
@@ -294,7 +289,6 @@ mod tests {
         assert_eq!(section(&c, "home"), (1.0, 0.0));
         assert_eq!(section(&c, "recent"), (1.0, 0.0));
         assert_eq!(card(7), 1.0);
-        crate::motion::test_support::set_enabled(was);
         end();
     }
 }
