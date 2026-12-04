@@ -986,7 +986,7 @@ impl Editor {
                 (Some(pr), true) => self.game.account.paint_head(ui, head, pr.id, &pr.name),
                 _ => {
                     p.circle_filled(head.center(), side * 0.5, pal.pill_bg);
-                    rustudio_engine::ti::paint(p, head.shrink(side * 0.24), "user", pal.text_muted);
+                    rustudio_engine::ti::paint(&p, head.shrink(side * 0.24), "user", pal.text_muted);
                 }
             }
             let tx = head.max.x + 9.0;
@@ -1095,8 +1095,9 @@ impl Editor {
                 }
             }
         }
-        let scroll_h = (ui.available_height() - 62.0 * m.scale).max(40.0);
         let m = crate::start_fx::metrics();
+        // Room for the account card and Settings at the foot of the rail.
+        let scroll_h = (ui.available_height() - 62.0 * m.scale).max(40.0);
         // The active row's rect, so the highlight can travel to it after the
         // rows are laid out rather than being painted per row.
         let mut active_rect: Option<Rect> = None;

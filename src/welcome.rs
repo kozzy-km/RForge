@@ -350,16 +350,23 @@ impl Welcome {
     /// Wordmark, step counter and the escape hatch. True when Skip was pressed.
     fn header(&mut self, ui: &mut egui::Ui, w: f32, pal: &ThemePalette) -> bool {
         let mut skip = false;
+        // The description wraps inside the space the escape hatch leaves, so a
+        // long translation cannot push "Skip setup" off the screen.
+        let text_w = (w - 30.0 - 120.0 - 30.0).max(90.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             crate::icons::monogram(ui, 30.0);
             ui.vertical(|ui| {
+                ui.set_max_width(text_w);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.label(RichText::new(t("Set up RForge")).size(16.0).strong().color(pal.text));
-                ui.label(
-                    RichText::new(t("Four quick choices. You can change all of them later."))
-                        .size(11.5)
-                        .color(pal.text_dim),
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(t("Four quick choices. You can change all of them later."))
+                            .size(11.5)
+                            .color(pal.text_dim),
+                    )
+                    .wrap(),
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -472,56 +479,64 @@ impl Welcome {
 
         let avail = ui.available_width();
         let wide = avail >= 560.0;
-        let diagram_h = if wide { 210.0 } else { 150.0 };
+        // A landscape phone can be 360 points tall: the diagram takes what is
+        // actually there rather than a fixed height that would push the slider
+        // below the fold.
+        let diagram_h = (ui.available_height() * 0.45).clamp(64.0, if wide { 210.0 } else { 150.0 });
         let (rect, _) = ui.allocate_exact_size(Vec2::new(avail, diagram_h), Sense::hover());
         let shown = if self.scale_auto { 100.0 } else { self.scale_pct };
-        paint_scale_demo(&ui.painter(), rect, pal, shown / 100.0);
+        paint_scale_demo(ui.painter(), rect, pal, shown / 100.0);
         ui.add_space(12.0);
 
-        let auto_label = t("Auto (recommended)");
-        if toggle_row(ui, &auto_label, self.scale_auto, pal) {
-            self.scale_auto = !self.scale_auto;
-        }
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(t("Auto picks a size from your screen's pixel density."))
-                .size(11.5)
-                .color(pal.text_dim),
-        );
-        ui.add_space(10.0);
+        egui::ScrollArea::vertical()
+            .id_salt("welcome_scale_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+            let auto_label = t("Auto (recommended)");
+            if toggle_row(ui, &auto_label, self.scale_auto, pal) {
+                self.scale_auto = !self.scale_auto;
+            }
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(t("Auto picks a size from your screen's pixel density."))
+                    .size(11.5)
+                    .color(pal.text_dim),
+            );
+            ui.add_space(10.0);
 
-        ui.add_enabled_ui(!self.scale_auto, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(t("Interface size")).size(12.5).color(pal.text_muted));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("{}%", self.scale_pct.round() as u32))
-                            .size(15.0)
-                            .strong()
-                            .color(if self.scale_auto { pal.text_dim } else { pal.accent_hero }),
-                    );
+            ui.add_enabled_ui(!self.scale_auto, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(t("Interface size")).size(12.5).color(pal.text_muted));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("{}%", self.scale_pct.round() as u32))
+                                .size(15.0)
+                                .strong()
+                                .color(if self.scale_auto { pal.text_dim } else { pal.accent_hero }),
+                        );
+                    });
                 });
+                ui.add(
+                    egui::Slider::new(&mut self.scale_pct, 50.0..=200.0)
+                        .show_value(false)
+                        .step_by(5.0)
+                        .integer(),
+                );
+                ui.add_space(6.0);
+                chip_row(
+                    ui,
+                    &[("75", 75.0), ("100", 100.0), ("125", 125.0), ("150", 150.0)],
+                    if self.scale_auto { None } else { Some(self.scale_pct) },
+                    pal,
+                    |v| {
+                        self.scale_pct = v;
+                        self.scale_auto = false;
+                    },
+                );
             });
-            ui.add(
-                egui::Slider::new(&mut self.scale_pct, 50.0..=200.0)
-                    .show_value(false)
-                    .step_by(5.0)
-                    .integer(),
-            );
-            ui.add_space(6.0);
-            chip_row(
-                ui,
-                &[("75", 75.0), ("100", 100.0), ("125", 125.0), ("150", 150.0)],
-                if self.scale_auto { None } else { Some(self.scale_pct) },
-                pal,
-                |v| {
-                    self.scale_pct = v;
-                    self.scale_auto = false;
-                },
-            );
-        });
-        ui.add_space(10.0);
-        note(ui, &t("Applies when you continue, so dragging never re-lays out this screen."), pal);
+            ui.add_space(10.0);
+            note(ui, &t("Applies when you continue, so dragging never re-lays out this screen."), pal);
+            });
     }
 
     // ------------------------------------------------------------------ step 3
@@ -538,10 +553,10 @@ impl Welcome {
         let on = rs::virtual_mouse_enabled();
         let avail = ui.available_width();
         let wide = avail >= 560.0;
-        let dh = if wide { 150.0 } else { 116.0 };
+        let dh = (ui.available_height() * 0.40).clamp(56.0, if wide { 150.0 } else { 116.0 });
         let (rect, _) = ui.allocate_exact_size(Vec2::new(avail, dh), Sense::hover());
         let time = self.opened_at.elapsed().as_secs_f32();
-        paint_pointer_demo(&ui.painter(), rect, pal, time, on);
+        paint_pointer_demo(ui.painter(), rect, pal, time, on);
         ui.add_space(12.0);
 
         let main_label = t(rs::opt("virtual_mouse").label);
