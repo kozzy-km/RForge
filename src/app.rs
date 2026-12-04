@@ -4362,7 +4362,7 @@ impl Editor {
         let screen = crate::ui_bounds::window_rect(ctx);
         let modal_w = (screen.width() - 32.0).clamp(300.0, 440.0);
         let max_scroll_h = (screen.height() - 120.0).clamp(100.0, 240.0);
-        egui::Modal::new(egui::Id::new("confirm_discard"))
+        crate::ui_bounds::modal(ctx, egui::Id::new("confirm_discard"))
             .frame(
                 egui::Frame::window(&ctx.global_style())
                     .fill(theme::current().chrome)
@@ -5383,7 +5383,7 @@ impl RustudioApp {
             if self.discord_prompt_open && ready_for_discord_prompt && !self.ed.harness.run.no_ui {
                 let mut connect = false;
                 let mut skip = false;
-                egui::Modal::new(egui::Id::new("discord_connect_first_run"))
+                crate::ui_bounds::modal(&ctx, egui::Id::new("discord_connect_first_run"))
                     .frame(
                         egui::Frame::new()
                             .fill(theme::current().chrome)

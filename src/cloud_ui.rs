@@ -4482,7 +4482,7 @@ impl Editor {
         let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 440.0);
         let max_h = (screen.height() - 110.0).max(100.0);
-        egui::Modal::new(egui::Id::new("cloud_conflict")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("cloud_conflict")).show(ctx, |ui| {
             ui.set_max_width(max_w);
             egui::ScrollArea::vertical()
                 .id_salt("cloud_conflict_scroll")
@@ -4559,7 +4559,7 @@ impl Editor {
         let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 460.0);
         let max_h = (screen.height() - 110.0).max(100.0);
-        egui::Modal::new(egui::Id::new("cloud_copy_save")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("cloud_copy_save")).show(ctx, |ui| {
             ui.set_max_width(max_w);
             egui::ScrollArea::vertical()
                 .id_salt("cloud_copy_save_scroll")
@@ -4622,7 +4622,7 @@ impl Editor {
         let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 460.0);
         let max_h = (screen.height() - 110.0).max(100.0);
-        egui::Modal::new(egui::Id::new("cloud_save_error")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("cloud_save_error")).show(ctx, |ui| {
             ui.set_max_width(max_w);
             egui::ScrollArea::vertical()
                 .id_salt("cloud_save_error_scroll")
@@ -4675,7 +4675,7 @@ impl Editor {
         let scroll_max_h = (modal_max_h - 104.0).max(96.0);
         let mut action: Option<u8> = None; // 0=close, 1=disable+save, 2=reset+rejoin, 3=publish_new, 4=save_local
 
-        egui::Modal::new(egui::Id::new("project_recovery_modal"))
+        crate::ui_bounds::modal(ctx, egui::Id::new("project_recovery_modal"))
             .frame(
                 egui::Frame::new()
                     .fill(pal.panel)
@@ -5117,7 +5117,7 @@ impl Editor {
         let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 480.0);
         let max_h = (screen.height() - 110.0).max(120.0);
-        egui::Modal::new(egui::Id::new("cloud_published_banner")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("cloud_published_banner")).show(ctx, |ui| {
             ui.set_max_width(max_w);
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 close = true;
@@ -5179,7 +5179,7 @@ impl Editor {
         let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 460.0);
         let max_h = (screen.height() - 110.0).max(100.0);
-        egui::Modal::new(egui::Id::new("cloud_avatar_sync_warning")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("cloud_avatar_sync_warning")).show(ctx, |ui| {
             ui.set_max_width(max_w);
             egui::ScrollArea::vertical()
                 .id_salt("cloud_avatar_sync_warning_scroll")
@@ -5251,7 +5251,7 @@ impl Editor {
         let has_error = dialog.issues.iter().any(|i| i.kind.is_error());
         let total_occurrences: usize = dialog.issues.iter().map(|i| i.count).sum();
 
-        egui::Modal::new(egui::Id::new("tc_sync_warning_modal")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("tc_sync_warning_modal")).show(ctx, |ui| {
             ui.set_max_width(max_w);
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 action = Some(2);
@@ -5457,7 +5457,7 @@ impl Editor {
         let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 460.0);
         let max_h = (screen.height() - 110.0).max(100.0);
-        egui::Modal::new(egui::Id::new("cloud_revert_version")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("cloud_revert_version")).show(ctx, |ui| {
             ui.set_max_width(max_w);
             egui::ScrollArea::vertical()
                 .id_salt("cloud_revert_version_scroll")

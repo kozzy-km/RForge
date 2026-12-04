@@ -1128,7 +1128,7 @@ impl Dialog {
     }
 
     fn reset_confirm(&mut self, ctx: &egui::Context) {
-        egui::Modal::new(egui::Id::new("studio_settings_reset_confirm")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("studio_settings_reset_confirm")).show(ctx, |ui| {
             ui.set_width(320.0);
             ui.label(egui::RichText::new(rustudio_core::i18n::t("Reset Settings")).strong());
             ui.add_space(6.0);

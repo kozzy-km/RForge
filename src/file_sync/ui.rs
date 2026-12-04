@@ -447,7 +447,7 @@ impl Editor {
         let previous = c.previous;
         let deletes_ask = self.file_sync.settings.ask_deletes.asks(true);
         let mut answer = None;
-        egui::Modal::new(egui::Id::new("filesync_never_confirm")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("filesync_never_confirm")).show(ctx, |ui| {
             ui.set_width(340.0);
             ui.label(RichText::new("Live place: changes will be sent to the server without asking. Continue?").strong());
             if deletes_ask {

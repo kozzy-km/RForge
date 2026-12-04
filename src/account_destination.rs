@@ -389,11 +389,12 @@ impl Editor {
         } else {
             (650.0, 360.0)
         };
-        let width = (ctx.content_rect().width() - 64.0).clamp(250.0, max_width);
-        let body_height = (ctx.content_rect().height() - 220.0).clamp(100.0, max_body_height);
+        let bounds = crate::ui_bounds::window_rect(ctx);
+        let width = (bounds.width() - 64.0).clamp(250.0, max_width);
+        let body_height = (bounds.height() - 220.0).clamp(100.0, max_body_height);
         let mut visible_icons = Vec::new();
         let pal = theme::current();
-        let modal = egui::Modal::new(egui::Id::new("roblox_destination"))
+        let modal = crate::ui_bounds::modal(ctx, egui::Id::new("roblox_destination"))
             .backdrop_color(pal.overlay_scrim)
             .frame(egui::Frame::new()
                 .inner_margin(egui::Margin::same(20))

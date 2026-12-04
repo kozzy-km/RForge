@@ -376,7 +376,7 @@ impl Editor {
         let log_count = j.diag.len();
         let log_lines = if log_open { j.diag.lines() } else { Vec::new() };
         let dropped_lines = if log_open { j.diag.dropped() } else { 0 };
-        let max_modal_w = (ctx.content_rect().width() - 32.0).max(300.0);
+        let max_modal_w = (crate::ui_bounds::window_rect(ctx).width() - 32.0).max(300.0);
         let modal_w = (if log_open { 460.0f32 } else { 400.0f32 }).min(max_modal_w);
         let mut cancel = false;
         let mut retry = false;
@@ -384,7 +384,7 @@ impl Editor {
         let mut recover_project = false;
         let mut toggle_log = false;
         let mut copy_log = false;
-        egui::Modal::new(egui::Id::new("join_modal"))
+        crate::ui_bounds::modal(ctx, egui::Id::new("join_modal"))
             .frame(
                 egui::Frame::new()
                     .fill(pal.popup_bg)

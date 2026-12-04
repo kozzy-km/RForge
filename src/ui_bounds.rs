@@ -66,6 +66,18 @@ pub fn place(ctx: &Context, pos: egui::Pos2, size: egui::Vec2, margin: f32) -> e
     p
 }
 
+/// A modal whose size does not depend on the soft keyboard.
+///
+/// `egui::Modal` is an `Area` with `constrain: true` and no explicit constrain
+/// rect, so it defaults to `ctx.content_rect()` and clamps the size it persists
+/// on its sizing pass. A modal that first appeared while the keyboard was up
+/// stayed small afterwards. Everything else about the modal is untouched.
+pub fn modal(ctx: &Context, id: egui::Id) -> egui::Modal {
+    let mut m = egui::Modal::new(id);
+    m.area = egui::Modal::default_area(id).constrain_to(window_rect(ctx));
+    m
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

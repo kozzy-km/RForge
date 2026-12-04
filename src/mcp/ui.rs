@@ -114,8 +114,11 @@ impl Editor {
         // Drops down from the button, its right edge on the button's.
         let at = self.ui_rects.get("mcp.button").map(|r| egui::pos2(r.max.x + 120.0, r.max.y + 6.0)).unwrap_or(egui::pos2(ctx.content_rect().right() - 12.0, 60.0));
         let at = egui::pos2(at.x.min(ctx.content_rect().right() - 8.0), at.y);
-        let max_w = (ctx.content_rect().width() - 16.0).clamp(280.0, 560.0);
-        let max_h = (ctx.content_rect().height() - 68.0).clamp(240.0, 760.0);
+        // `max_width` / `max_height` are persisted by Resize, so they must not
+        // come from the keyboard-shrunk rect (src/ui_bounds.rs).
+        let bounds = crate::ui_bounds::window_rect(ctx);
+        let max_w = (bounds.width() - 16.0).clamp(280.0, 560.0);
+        let max_h = (bounds.height() - 68.0).clamp(240.0, 760.0);
         egui::Window::new("MCP Server").constrain_to(crate::ui_bounds::window_rect(ctx))
             .id(egui::Id::new("mcp_panel"))
             .order(egui::Order::Foreground)

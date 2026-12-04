@@ -104,7 +104,10 @@ Easing is `out_cubic` (`motion::ease_out`); `motion::spring` overshoots to about
    open when the keyboard appeared was therefore shrunk and stayed shrunk after
    the keyboard left. Constrain to `ui_bounds::window_rect(ctx)` and position
    with `ui_bounds::place`, which prefers the visible rect but falls back to the
-   full one when the surface is taller than the gap.
+   full one when the surface is taller than the gap. `egui::Modal` has the same
+   problem through its `Area`, so modals are built with `ui_bounds::modal(ctx, id)`
+   rather than `egui::Modal::new(id)`. `Window::max_size` / `max_width` /
+   `max_height` are persisted too and must come from the same rect.
 
 ## Close is not minimize
 
