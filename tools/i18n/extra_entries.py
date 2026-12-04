@@ -778,3 +778,6 @@ def register(add):
     add("Reconnect", "Reconectar", "Reconectar", "Reconnecter", "Erneut verbinden", "Riconnetti", "Переподключить", "再接続", "다시 연결", "重新连接")
     add("Connect Discord", "Conectar Discord", "Conectar Discord", "Connecter Discord", "Discord verbinden", "Connetti Discord", "Подключить Discord", "Discord を接続", "Discord 연결", "连接 Discord")
     add("{label} (too small for your screen)", "{label} (demasiado pequeño para tu pantalla)", "{label} (muito pequeno para sua tela)", "{label} (trop petit pour votre écran)", "{label} (zu klein für deinen Bildschirm)", "{label} (troppo piccolo per il tuo schermo)", "{label} (слишком мелко для вашего экрана)", "{label} (画面に対して小さすぎます)", "{label} (화면에 비해 너무 작음)", "{label} (对你的屏幕来说太小)")
+    add("Search object", "Buscar objeto", "Buscar objeto", "Rechercher un objet", "Objekt suchen", "Cerca oggetto", "Поиск объекта", "オブジェクトを検索", "객체 검색", "搜索对象")
+    add("Suggested", "Sugeridos", "Sugeridos", "Suggérés", "Vorgeschlagen", "Suggeriti", "Рекомендуемые", "おすすめ", "추천", "推荐")
+    add("No matches", "Sin coincidencias", "Sem correspondências", "Aucun résultat", "Keine Treffer", "Nessuna corrispondenza", "Нет совпадений", "一致なし", "일치 항목 없음", "无匹配项")
