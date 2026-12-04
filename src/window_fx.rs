@@ -207,7 +207,12 @@ pub fn show<R>(
             }
         });
     }
-    resp
+    // egui's Window::show nests an Option for the collapsed case: the outer one
+    // is "not drawn at all", the inner one "drawn, but rolled up". Callers here
+    // only care about the content, so flatten it.
+    resp.and_then(|r| {
+        r.inner.map(|inner| InnerResponse { inner, response: r.response })
+    })
 }
 
 /// True while `key` is still on screen (live or fading). Useful for callers that
