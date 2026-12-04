@@ -168,15 +168,16 @@ jobs:
           fi
 
       # Step navigation and the screen-size draft of the first-launch wizard.
-      - name: Window and list motion unit tests
+      - name: Window, list and Start Page motion unit tests
         run: |
           set -o pipefail
           cargo test --locked --lib window_fx:: 2>&1 | tee /tmp/window-fx.log
           cargo test --locked --lib list_fx:: 2>&1 | tee /tmp/list-fx.log
+          cargo test --locked --lib start_fx:: 2>&1 | tee /tmp/start-fx.log
       - name: Annotate window/list motion failures
         if: failure()
         run: |
-          for log in /tmp/window-fx.log /tmp/list-fx.log; do
+          for log in /tmp/window-fx.log /tmp/list-fx.log /tmp/start-fx.log; do
             [ -f "$log" ] || continue
             python3 - "$log" <<'PYEOF'
           import re, sys

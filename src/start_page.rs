@@ -695,10 +695,12 @@ impl Editor {
     /// (something was opened): the editor draws this frame instead.
     pub fn start_page_ui(&mut self, ui: &mut egui::Ui) -> bool {
         if !self.start.visible {
+            crate::start_fx::end();
             return false;
         }
         if self.game.doc.id != self.start.doc_id {
             self.start.visible = false;
+            crate::start_fx::end();
             return false;
         }
         let ctx = ui.ctx().clone();
@@ -748,10 +750,14 @@ impl Editor {
             });
         }
 
-        let compact = ctx.content_rect().width() < 860.0;
-        let nav_width = if compact { 196.0 } else { 224.0 };
+        // One scale from the viewport's short side drives the chrome, the type
+        // and the card grid, so the page adapts to density and size together
+        // instead of a single width breakpoint (src/start_fx.rs).
+        let m = crate::start_fx::begin(&ctx);
+        let compact = m.compact;
+        let nav_width = m.nav_w;
         egui::Panel::top("start_top")
-            .exact_size(52.0)
+            .exact_size(m.top_h)
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(theme::current().start_sidebar).inner_margin(egui::Margin::symmetric(16, 0)))
             .show(ui, |ui| {
@@ -766,7 +772,12 @@ impl Editor {
             .exact_size(nav_width)
             .resizable(false)
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(theme::current().start_sidebar).inner_margin(egui::Margin { left: 12, right: 12, top: 14, bottom: 12 }))
+            .frame(egui::Frame::new().fill(theme::current().start_sidebar).inner_margin(egui::Margin {
+                left: (10.0 * m.scale) as i8,
+                right: (10.0 * m.scale) as i8,
+                top: (12.0 * m.scale) as i8,
+                bottom: (10.0 * m.scale) as i8,
+            }))
             .show(ui, |ui| {
                 self.start_nav(ui, &mut todo);
                 let r = ui.max_rect();
@@ -980,11 +991,21 @@ impl Editor {
             }
         }
         let scroll_h = (ui.available_height() - 28.0).max(40.0);
+        let m = crate::start_fx::metrics();
+        // The active row's rect, so the highlight can travel to it after the
+        // rows are laid out rather than being painted per row.
+        let mut active_rect: Option<Rect> = None;
         egui::ScrollArea::vertical()
             .id_salt("start_nav_scroll")
             .max_height(scroll_h)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
+                // Behind the labels: the accent highlight slides between rows
+                // instead of blinking from one to the next.
+                if let Some(pill) = crate::start_fx::pill_to_paint() {
+                    let p = ui.painter().with_clip_rect(ui.clip_rect());
+                    p.rect_filled(pill, CornerRadius::same(8), theme::current().accent);
+                }
                 let mut groups_said = false;
                 for (key, label, icon_name, indent) in entries {
                     if indent && !groups_said {
@@ -997,16 +1018,19 @@ impl Editor {
                         ui.add_space(4.0);
                     }
                     let active = self.start.active_nav == key;
-                    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::click());
-                    let bg = if active {
-                        Some(theme::current().accent)
-                    } else if resp.hovered() {
-                        Some(theme::current().pill_bg)
-                    } else {
-                        None
-                    };
-                    if let Some(fill) = bg {
-                        ui.painter().rect_filled(r, CornerRadius::same(8), fill);
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, m.nav_row), Sense::click());
+                    if active {
+                        active_rect = Some(r);
+                    }
+                    // The accent pill is drawn once, below, at its animated
+                    // position; only the hover wash belongs to this row.
+                    if !active && resp.hovered() {
+                        let hv = crate::motion::hover(ui.ctx(), egui::Id::new(("rforge_nav_hv", &key)), true);
+                        ui.painter().rect_filled(
+                            r,
+                            CornerRadius::same(8),
+                            crate::motion::fade(theme::current().pill_bg, 0.35 + 0.65 * hv),
+                        );
                     }
                     if resp.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1053,6 +1077,7 @@ impl Editor {
                         todo.push(Do::Jump(key));
                     }
                 }
+                crate::start_fx::nav_pill(ui.ctx(), active_rect);
             });
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.horizontal(|ui| {
@@ -1067,6 +1092,13 @@ impl Editor {
     }
 
     fn start_body(&mut self, ui: &mut egui::Ui, compact: bool, todo: &mut Vec<Do>) {
+        // A section change cross-fades and slides the body in, so moving between
+        // Home / Recent / My Experiences reads as one surface changing rather
+        // than a hard cut.
+        let (sec_opacity, sec_dx) = crate::start_fx::section(ui.ctx(), &self.start.active_nav.clone());
+        if sec_opacity < 0.999 {
+            ui.multiply_opacity(sec_opacity);
+        }
         // Sticky bottom bar: Open by place ID or URL.
         egui::Panel::bottom("start_url")
             .show_separator_line(false)
@@ -1090,7 +1122,12 @@ impl Editor {
             .frame(
                 egui::Frame::new()
                     .fill(theme::current().start_canvas)
-                    .inner_margin(egui::Margin { left: pad_x, right: pad_x, top: 18, bottom: 0 }),
+                    .inner_margin(egui::Margin {
+                        left: pad_x + sec_dx as i8,
+                        right: pad_x,
+                        top: 18,
+                        bottom: 0,
+                    }),
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1497,7 +1534,7 @@ impl Editor {
         let key = e.key();
         let allow_dnd = !cfg!(target_os = "android") || rustudio_engine::touch_input::kbm_active();
         let sense = if allow_dnd { Sense::click_and_drag() } else { Sense::click() };
-        let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, CARD_H), sense);
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, CARD_H * crate::start_fx::metrics().scale), sense);
         let thumb = match e {
             Entry::Roblox(t) => self.start.icons.get(&t.universe_id).map(|x| x.id()),
             Entry::Custom(c) => c.thumb.clone().or(c.preview.clone()).and_then(|p| self.template_thumb(ui.ctx(), &p)),
@@ -1517,7 +1554,7 @@ impl Editor {
             Entry::Custom(c) => custom_thumb(p, tr, thumb, c.thumb.is_none() && c.preview.is_some(), &c.name),
         });
         let p = ui.painter().with_clip_rect(r.expand(GAP));
-        let tr = Rect::from_min_size(r.min, Vec2::new(card_w, THUMB_H));
+        let tr = Rect::from_min_size(r.min, Vec2::new(card_w, THUMB_H * crate::start_fx::metrics().scale));
         if dragging {
             // The card's slot while it's carried, and the card at the pointer.
             p.rect_filled(r, CornerRadius::same(10), theme::current().start_canvas);
@@ -2122,17 +2159,23 @@ fn pill_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
 }
 
 fn per_row(ui: &egui::Ui) -> usize {
-    (((ui.available_width() + GAP) / (MIN_CARD_W + GAP)).floor() as usize).max(1)
+    let m = crate::start_fx::metrics();
+    let avail = ui.available_width().max(MIN_CARD_W);
+    let fits = (((avail + m.gap) / (MIN_CARD_W * m.scale + m.gap)).floor() as usize).max(2);
+    // Never more columns than the layout planned for, and never one: a single
+    // column of cards wastes a landscape screen.
+    fits.min(m.columns).max(2)
 }
 
 fn grid(ui: &mut egui::Ui, n: usize, mut each: impl FnMut(&mut egui::Ui, usize, f32)) {
+    let m = crate::start_fx::metrics();
     let cols = per_row(ui);
     let avail = ui.available_width().max(MIN_CARD_W);
-    let card_w = (((avail + GAP) / cols as f32) - GAP).floor().clamp(MIN_CARD_W, MAX_CARD_W);
+    let card_w = (((avail + m.gap) / cols as f32) - m.gap).floor().clamp(MIN_CARD_W * m.scale, MAX_CARD_W * m.scale);
     let mut i = 0;
     while i < n {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = GAP;
+            ui.spacing_mut().item_spacing.x = m.gap;
             for _ in 0..cols {
                 if i >= n {
                     break;
@@ -2141,13 +2184,14 @@ fn grid(ui: &mut egui::Ui, n: usize, mut each: impl FnMut(&mut egui::Ui, usize, 
                 i += 1;
             }
         });
-        ui.add_space(GAP);
+        ui.add_space(m.gap);
     }
 }
 
 /// A card: thumbnail (drawn by `thumb`), title and one dim line.
 fn card(ui: &mut egui::Ui, card_w: f32, title: &str, sub: &str, thumb: impl FnOnce(&egui::Painter, Rect)) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, CARD_H), Sense::click());
+    let m = crate::start_fx::metrics();
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, CARD_H * m.scale), Sense::click());
     paint_card(ui, r, resp.hovered(), title, sub, thumb);
     resp
 }
@@ -2158,9 +2202,20 @@ fn paint_card(ui: &egui::Ui, r: Rect, hov: bool, title: &str, sub: &str, thumb: 
     // and a soft shadow grows underneath. The hit rect stays `r`, so the lift
     // never moves the target out from under the pointer.
     let t = crate::motion::hover(ui.ctx(), egui::Id::new(("rforge_card_mv", title)), hov);
-    let cr = crate::motion::lift(r, t, 2.5);
-    let p = ui.painter().with_clip_rect(cr.expand(3.0));
+    // Arrival: the card rises into place and fades up, a few milliseconds after
+    // the one before it, so a grid cascades instead of popping in all at once.
+    let arrive = crate::start_fx::card(crate::start_fx::next_card());
+    let mut cr = crate::motion::lift(r, t, 2.5);
+    if arrive < 0.999 {
+        cr = cr.translate(egui::vec2(0.0, 10.0 * (1.0 - arrive)));
+    }
+    let mut p = ui.painter().with_clip_rect(cr.expand(3.0));
+    if arrive < 0.999 {
+        p.set_opacity(arrive);
+    }
     let card_w = cr.width();
+    let m = crate::start_fx::metrics();
+    let thumb_h = THUMB_H * m.scale;
     if t > 0.0 {
         let shadow = egui::epaint::Shadow {
             offset: [0, (2.0 + 4.0 * t) as i8],
@@ -2171,7 +2226,7 @@ fn paint_card(ui: &egui::Ui, r: Rect, hov: bool, title: &str, sub: &str, thumb: 
         p.add(shadow.as_shape(cr, CornerRadius::same(10)));
     }
     p.rect_filled(cr, CornerRadius::same(10), crate::motion::mix(pal.start_card, pal.start_card_hover, t));
-    let tr = Rect::from_min_size(cr.min, Vec2::new(card_w, THUMB_H));
+    let tr = Rect::from_min_size(cr.min, Vec2::new(card_w, thumb_h));
     thumb(&p.with_clip_rect(tr), tr);
     p.rect_stroke(
         cr,
@@ -2179,12 +2234,12 @@ fn paint_card(ui: &egui::Ui, r: Rect, hov: bool, title: &str, sub: &str, thumb: 
         Stroke::new(1.0 + 0.5 * t, crate::motion::mix(pal.border, pal.accent, t)),
         egui::StrokeKind::Inside,
     );
-    let font = egui::FontId::proportional(13.5);
+    let font = egui::FontId::proportional(m.body);
     let title = elide(&p, title, &font, (card_w - 22.0).max(20.0));
-    p.text(Pos2::new(cr.min.x + 12.0, tr.max.y + 18.0), egui::Align2::LEFT_CENTER, title, font, pal.text);
-    let small = egui::FontId::proportional(11.5);
+    p.text(Pos2::new(cr.min.x + 12.0, tr.max.y + 18.0 * m.scale), egui::Align2::LEFT_CENTER, title, font, pal.text);
+    let small = egui::FontId::proportional(m.small);
     let sub = elide(&p, sub, &small, (card_w - 22.0).max(20.0));
-    p.text(Pos2::new(cr.min.x + 12.0, tr.max.y + 37.0), egui::Align2::LEFT_CENTER, sub, small, pal.text_muted);
+    p.text(Pos2::new(cr.min.x + 12.0, tr.max.y + 37.0 * m.scale), egui::Align2::LEFT_CENTER, sub, small, pal.text_muted);
     if hov {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -2195,7 +2250,8 @@ struct TplDrag(String);
 
 /// The dashed "Add template" card at the end of the list in Edit mode.
 fn add_card(ui: &mut egui::Ui, card_w: f32) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, CARD_H), Sense::click());
+    let m = crate::start_fx::metrics();
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, CARD_H * m.scale), Sense::click());
     let p = ui.painter().with_clip_rect(r.expand(2.0));
     let hov = resp.hovered();
     p.rect_filled(r, CornerRadius::same(10), if hov { theme::current().start_card_hover } else { theme::current().start_card.gamma_multiply(0.7) });
@@ -2203,13 +2259,13 @@ fn add_card(ui: &mut egui::Ui, card_w: f32) -> egui::Response {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     dashed_rect(&p, r.shrink(1.0), if hov { theme::current().accent } else { theme::current().border });
-    let c = Pos2::new(r.center().x, r.min.y + THUMB_H / 2.0 + 4.0);
+    let c = Pos2::new(r.center().x, r.min.y + THUMB_H * m.scale / 2.0 + 4.0);
     p.circle_filled(c, 22.0, if hov { theme::current().accent } else { theme::current().pill_bg });
     let col = if hov { theme::current().text_on_accent } else { theme::current().text };
     p.line_segment([c - Vec2::new(8.0, 0.0), c + Vec2::new(8.0, 0.0)], Stroke::new(2.0, col));
     p.line_segment([c - Vec2::new(0.0, 8.0), c + Vec2::new(0.0, 8.0)], Stroke::new(2.0, col));
-    let tr = Rect::from_min_size(r.min, Vec2::new(card_w, THUMB_H));
-    p.text(Pos2::new(r.min.x + 12.0, tr.max.y + 18.0), egui::Align2::LEFT_CENTER, "Add template", egui::FontId::proportional(13.5), theme::current().text);
+    let tr = Rect::from_min_size(r.min, Vec2::new(card_w, THUMB_H * m.scale));
+    p.text(Pos2::new(r.min.x + 12.0, tr.max.y + 18.0 * m.scale), egui::Align2::LEFT_CENTER, "Add template", egui::FontId::proportional(m.body), theme::current().text);
     p.text(
         Pos2::new(r.min.x + 12.0, tr.max.y + 37.0),
         egui::Align2::LEFT_CENTER,
