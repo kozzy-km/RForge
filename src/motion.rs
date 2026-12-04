@@ -51,6 +51,25 @@ pub const ENTER: f32 = 0.55;
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 
+/// Test-only access to the global switch, shared by every module whose tests
+/// depend on it. Cargo runs tests in parallel threads, so a test that turns
+/// motion off must hold [`test_support::toggle_guard`] or it will flake the
+/// animation tests running beside it.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::sync::{Mutex, MutexGuard};
+
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    pub fn toggle_guard() -> MutexGuard<'static, ()> {
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_enabled(on: bool) {
+        super::ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Re-reads the user's preference. Called once per frame (a single lock read),
 /// never per widget.
 pub fn refresh() {
@@ -386,14 +405,8 @@ pub fn shadow(r: Rect, t: f32, radius: u8, color: Color32) -> Option<egui::epain
 mod tests {
     use super::*;
 
-    /// Tests that read or flip the global motion toggle take this lock: cargo
-    /// runs tests in parallel threads, so the passthrough test could otherwise
-    /// disable motion underneath a running animation test and flake it.
-    static TOGGLE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    fn toggle_guard() -> std::sync::MutexGuard<'static, ()> {
-        TOGGLE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-    }
+    /// Shared with the other modules' tests (see `motion::test_support`).
+    use super::test_support::toggle_guard;
 
     #[test]
     fn easing_endpoints_are_exact() {

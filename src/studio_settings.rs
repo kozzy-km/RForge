@@ -836,9 +836,14 @@ impl Dialog {
     }
 
     pub fn ui(&mut self, ctx: &egui::Context) {
-        if !self.open {
+        // The dialog fades in and out. `phase` keeps reporting `Closing` for a
+        // beat after `open` goes false, which is what lets the exit play.
+        let (phase, phase_t) = crate::window_fx::phase(ctx, "studio_settings_dialog", self.open);
+        if phase == crate::window_fx::Phase::Absent {
             return;
         }
+        let live = phase == crate::window_fx::Phase::Live;
+        let opacity = crate::window_fx::opacity(phase, phase_t);
         let t = crate::studio_ui::theme::current();
         let screen = ctx.content_rect();
         let mut open = true;
@@ -862,15 +867,24 @@ impl Dialog {
                 .default_size(Vec2::new(920.0, 630.0).min(screen.size() - Vec2::splat(40.0)))
                 .default_pos(screen.center() - Vec2::new(460.0, 315.0).min(screen.size() * 0.5 - Vec2::splat(20.0)));
         }
+        if !live {
+            // No clicks, no drags and no close button while it leaves.
+            win = win.interactable(false);
+        }
         let mut close = false;
-        let resp = win.show(ctx, |ui| close = self.body(ui));
+        let resp = win.show(ctx, |ui| {
+            if opacity < 1.0 {
+                ui.multiply_opacity(opacity);
+            }
+            close = self.body(ui);
+        });
         if let Some(r) = &resp {
-            if !egui::Popup::is_any_open(ctx) {
+            if live && !egui::Popup::is_any_open(ctx) {
                 ctx.move_to_top(r.response.layer_id);
             }
         }
         self.rect = resp.map(|r| r.response.rect);
-        if !open || close {
+        if live && (!open || close) {
             self.open = false;
             self.editing = None;
             flush();

@@ -76,11 +76,15 @@ impl RunType {
 }
 
 /// The Insert Object popup (Explorer row "+", Window > Insert Object).
+#[derive(Clone)]
 pub struct InsertPopup {
     pub parent: rbx_dom_weak::types::Ref,
     pub at: egui::Pos2,
     pub query: String,
     pub opened_frame: u64,
+    /// Row scroll offset, carried across frames so animating row heights do not
+    /// make the list jump while the user is filtering.
+    pub scroll: f32,
 }
 
 pub struct UiState {
@@ -123,6 +127,10 @@ pub struct UiState {
     /// File > Studio Settings (src/studio_settings.rs).
     pub studio_settings: crate::studio_settings::Dialog,
     pub insert_popup: Option<InsertPopup>,
+    /// The popup kept alive for its exit fade. Separate from `insert_popup`
+    /// so every `is_some()` check elsewhere (touch blocking, the self-test)
+    /// sees it as closed the instant the user dismisses it.
+    pub insert_popup_ghost: Option<InsertPopup>,
     pub tools: crate::studio_panels::studio_tools_panels::StudioToolsState,
     pub anim: crate::studio_panels::anim_editor::AnimEditorState,
     pub recent: Vec<PathBuf>,
@@ -158,6 +166,7 @@ impl Default for UiState {
             graphics_settings: false,
             studio_settings: Default::default(),
             insert_popup: None,
+            insert_popup_ghost: None,
             tools: Default::default(),
             anim: Default::default(),
             recent: load_recent(),

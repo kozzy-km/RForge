@@ -168,6 +168,26 @@ jobs:
           fi
 
       # Step navigation and the screen-size draft of the first-launch wizard.
+      - name: Window and list motion unit tests
+        run: |
+          set -o pipefail
+          cargo test --locked --lib window_fx:: 2>&1 | tee /tmp/window-fx.log
+          cargo test --locked --lib list_fx:: 2>&1 | tee /tmp/list-fx.log
+      - name: Annotate window/list motion failures
+        if: failure()
+        run: |
+          for log in /tmp/window-fx.log /tmp/list-fx.log; do
+            [ -f "$log" ] || continue
+            python3 - "$log" <<'PYEOF'
+          import re, sys
+          text = open(sys.argv[1], errors="replace").read()
+          for m in re.finditer(r"error(\[E\d+\])?: (.+?)\n\s*--> ([^:]+):(\d+):(\d+)", text):
+              print(f"::error file={m.group(3)},line={m.group(4)},col={m.group(5)}::{m.group(2)}")
+          for m in re.finditer(r"panicked at ([^:]+):(\d+):\d+:\n(.+)", text):
+              print(f"::error file={m.group(1)},line={m.group(2)}::{m.group(3).strip()}")
+          PYEOF
+          done
+
       - name: Setup wizard unit tests
         env:
           CARGO_PROFILE_TEST_DEBUG: 0

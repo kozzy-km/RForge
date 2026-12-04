@@ -635,13 +635,43 @@ struct Painter<'a> {
     ui: &'a mut egui::Ui,
     width: f32,
     x0: f32,
+    /// Presence per row key while the property filter is animating. Empty when
+    /// there is nothing to animate, so the common path stays allocation-free.
+    presence: std::collections::HashMap<u64, f32>,
+    base_clip: Rect,
+    base_opacity: f32,
 }
 
 impl Painter<'_> {
     fn row(&mut self, key: &str, h: f32) -> (Rect, egui::Response) {
-        let (r, resp) = self.ui.allocate_exact_size(Vec2::new(self.width, h), Sense::click());
-        let _ = key;
-        (r, resp)
+        let t = self
+            .presence
+            .get(&crate::list_fx::key(key))
+            .copied()
+            .unwrap_or(1.0);
+        if t >= 0.999 {
+            self.ui.set_clip_rect(self.base_clip);
+            self.ui.set_opacity(self.base_opacity);
+            let (r, resp) = self.ui.allocate_exact_size(Vec2::new(self.width, h), Sense::click());
+            return (r, resp);
+        }
+        // A row on its way out collapses, and its text is clipped to the
+        // shrinking slot so it slides away instead of spilling over its
+        // neighbour. It cannot be clicked mid-fade.
+        let slot_h = (h * t).max(0.0);
+        let (r, resp) = self.ui.allocate_exact_size(Vec2::new(self.width, slot_h), Sense::hover());
+        let slot = Rect::from_min_size(r.min, Vec2::new(self.width, slot_h));
+        self.ui.set_clip_rect(slot.intersect(self.base_clip));
+        self.ui.set_opacity(self.base_opacity * t);
+        // Draw the row at full height inside the clipped, shrinking slot.
+        let full = Rect::from_min_size(r.min, Vec2::new(self.width, h));
+        (full, resp)
+    }
+
+    /// Put the Ui back the way it was after the last row.
+    fn restore(&mut self) {
+        self.ui.set_clip_rect(self.base_clip);
+        self.ui.set_opacity(self.base_opacity);
     }
 }
 
@@ -820,26 +850,52 @@ impl Editor {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 let width = ui.available_width();
                 let x0 = ui.cursor().min.x;
-                let mut p = Painter { ui, width, x0 };
+                // Rows that stop matching collapse out and new matches grow in,
+                // so filtering reads as motion instead of a flicker. The map is
+                // keyed by the same names `Painter::row` is called with.
+                let row_key = |r: &Row| -> &str {
+                    match r {
+                        Row::Prop(n, _) => n,
+                        Row::Frame(l, _) => l,
+                    }
+                };
+                let matches = |r: &Row| -> bool {
+                    filter.is_empty()
+                        || match r {
+                            Row::Prop(n, _) => {
+                                n.to_lowercase().contains(&filter)
+                                    || (n == "AudioContent"
+                                        && matches!(class.as_str(), "Sound" | "AudioPlayer")
+                                        && "preview".contains(&filter))
+                            }
+                            Row::Frame(l, _) => {
+                                l.to_lowercase().contains(&filter)
+                                    || "position".contains(&filter)
+                                    || "orientation".contains(&filter)
+                            }
+                        }
+                };
+                let matching: Vec<u64> = cats
+                    .iter()
+                    .flat_map(|c| c.rows.iter())
+                    .filter(|r| matches(r))
+                    .map(|r| crate::list_fx::key(row_key(r)))
+                    .collect();
+                let fx = crate::list_fx::rows(ui.ctx(), "properties_rows", &matching);
+                let presence: std::collections::HashMap<u64, f32> =
+                    fx.iter().map(|r| (r.key, r.t)).collect();
+                let base_clip = ui.clip_rect();
+                let base_opacity = ui.opacity();
+                let mut p = Painter { ui, width, x0, presence, base_clip, base_opacity };
                 for cat in &cats {
                     let rows: Vec<&Row> = cat
                         .rows
                         .iter()
                         .filter(|r| {
-                            filter.is_empty()
-                                || match r {
-                                    Row::Prop(n, _) => {
-                                        n.to_lowercase().contains(&filter)
-                                            || (n == "AudioContent"
-                                                && matches!(class.as_str(), "Sound" | "AudioPlayer")
-                                                && "preview".contains(&filter))
-                                    }
-                                    Row::Frame(l, _) => {
-                                        l.to_lowercase().contains(&filter)
-                                            || "position".contains(&filter)
-                                            || "orientation".contains(&filter)
-                                    }
-                                }
+                            matches(r)
+                                || p.presence
+                                    .get(&crate::list_fx::key(row_key(r)))
+                                    .is_some_and(|t| *t > 0.001)
                         })
                         .collect();
                     if rows.is_empty() {
@@ -861,6 +917,9 @@ impl Editor {
                 }
                 self.attributes_section(&mut p, &sel, first, &filter, &mut edits);
                 self.tags_section(&mut p, &sel, first, &filter, &mut edits);
+                // The last animated row may have left a narrowed clip / lowered
+                // opacity behind; put the Ui back before anything else draws.
+                p.restore();
             });
         // If an upper row requested an edit while a lower row was active, and the lower row
         // wasn't rendered this frame (e.g. scrolled/filtered out), activate the pending edit now.
