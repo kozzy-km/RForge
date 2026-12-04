@@ -30,7 +30,7 @@ driven by keeping the thing alive for a beat after its owner says it is gone.
 | `layout_fx::TAU` | 0.055 | time constant of a smoothed chrome height (~0.2 s to settle) |
 | `panel_fx::IN` / `OUT` | 0.24 / 0.20 | a docked panel arriving / leaving the dock |
 | `welcome::PAGE_SECS` | 0.26 | the setup wizard's step cross-fade |
-| `splash::INTRO_END` | 2.80 | the startup wordmark (choreography stretched by `TEMPO`) |
+| `splash::INTRO_END` | 2.00 | the startup wordmark (choreography stretched by `TEMPO`) |
 | `bootstrapper::LEAVE` | 0.38 | loading screen cross-fading into the wizard |
 
 Easing is `out_cubic` (`motion::ease_out`); `motion::spring` overshoots to about
@@ -48,6 +48,21 @@ rendered texture while the mark is set **and** a doc-journal + camera signature
 still matches. A moved camera or an edited document always forces a fresh render,
 so the shortcut can never show a stale world. This generalizes the cached-texture
 trick the dock separator drag already used.
+
+Two more costs are avoided for the whole animation, not just the reuse frames:
+
+- **The render target is held.** While the mark is set (and not playing) the
+  viewport keeps its last render size even if a fresh render is required, so the
+  animating rect never triggers `ensure_target`'s ~12-texture + bind-group
+  reallocation per frame. The image stretches to the moving rect and snaps to the
+  real size on the first calm frame.
+- **Docked panels skip capture.** The ribbon chase resizes the dock every frame,
+  so `panel_cache::docked_panel` can never replay a snapshot mid-chase. Capturing
+  there would tessellate each panel a *second* time on top of the frame-end
+  tessellation. During a UI-anim frame the panel draws normally (one
+  tessellation, like a plain egui panel) and keeps its previous snapshot; the
+  cache refreshes once the motion settles. This is the overhead that made the
+  animated header drop frames after the panel cache was introduced.
 
 ## Modules
 

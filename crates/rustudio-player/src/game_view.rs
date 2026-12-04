@@ -2436,7 +2436,17 @@ impl Game {
         let ui_anim = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("rforge_ui_anim_current")).unwrap_or(false));
         let scene_sig = (self.doc.journal_end(), self.cam.pos, self.cam.forward());
         let reuse_ui_anim = ui_anim && !playing && self.ui_anim_sig == Some(scene_sig);
-        if (sep_dragged || reuse_ui_anim) && self.last_render_target[0] > 0 && self.last_render_target[1] > 0 {
+        // Hold the render target for the *whole* animation, not only the frames
+        // that reuse the texture. A resize mid-chase reallocates ~12 GPU textures
+        // and bind groups every frame (`ensure_target`), which is the stall that
+        // dropped the animated header's frame rate. Even if the world changes and
+        // a fresh render is required, render at the held size and let the image
+        // stretch to the animating rect until the motion settles, then snap to the
+        // real size on the first calm frame.
+        let hold_size = (sep_dragged || (ui_anim && !playing))
+            && self.last_render_target[0] > 0
+            && self.last_render_target[1] > 0;
+        if hold_size {
             size = self.last_render_target;
         }
         self.last_render_scale = scale;

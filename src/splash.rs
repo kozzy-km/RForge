@@ -32,9 +32,9 @@ const FILL: (f32, f32) = (0.70, 1.22);
 /// One accent highlight travels through the letters.
 const SHEEN: (f32, f32) = (1.24, 1.64);
 /// The intro is over; from here it can hand over.
-const INTRO_END: f32 = 2.80;
+const INTRO_END: f32 = 2.00;
 /// The draw/fill/sheen choreography below is authored against a 1.8 s intro.
-/// Stretching the whole sequence to 2.8 s is a single time scale, so every beat
+/// Stretching the whole sequence to 2.0 s is a single time scale, so every beat
 /// (the pen, the bloom, the sheen) keeps its relative spacing and the hand-off
 /// lands on INTRO_END without re-tuning each constant.
 const TEMPO: f32 = 1.80 / INTRO_END;
@@ -455,10 +455,10 @@ mod tests {
     }
 
     #[test]
-    fn the_intro_runs_about_two_point_eight_seconds() {
-        assert!((INTRO_END - 2.80).abs() < 0.01, "the intro is ~2.8 s");
-        // TEMPO maps the authored 1.8 s choreography onto the longer intro, so
-        // every beat keeps its relative spacing and lands before the hand-off.
+    fn the_intro_runs_about_two_seconds() {
+        assert!((INTRO_END - 2.00).abs() < 0.01, "the intro is ~2.0 s");
+        // TEMPO maps the authored 1.8 s choreography onto the intro, so every
+        // beat keeps its relative spacing and lands before the hand-off.
         let real = |t: f32| t / TEMPO;
         assert!((1.80 / TEMPO - INTRO_END).abs() < 0.01);
         assert!(real(DRAW_END) < real(FILL.1), "the pen finishes before the fill does");

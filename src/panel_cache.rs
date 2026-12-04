@@ -124,6 +124,19 @@ impl Editor {
                     return;
                 }
             }
+            // A UI-only animation (the ribbon height chase above all) moves and
+            // resizes the dock every frame, so the geometry never matches and the
+            // panel has to redraw. Capturing it here would tessellate the whole
+            // panel a *second* time on top of the frame-end tessellation — the
+            // exact overhead that made the animated header drop frames. Draw it
+            // normally for the duration of the animation (one tessellation, like
+            // a plain egui panel) and keep the previous snapshot so a stationary
+            // panel can still replay and the cache refreshes once motion settles.
+            if crate::motion::ui_anim_frame(&ctx) {
+                draw(self, ui);
+                *self.panel_slot(tab) = saved;
+                return;
+            }
             let style = ui.style().clone();
             let start = ctx.begin_ui_snapshot(ui.layer_id());
             draw(self, ui);

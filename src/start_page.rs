@@ -884,73 +884,36 @@ impl Editor {
     /// The content header: the product lockup (it used to sit in the top bar),
     /// a one-line description, and the search field. On a narrow screen the
     /// search drops to its own row instead of squeezing the name.
-    fn start_brand_header(&mut self, ui: &mut egui::Ui, todo: &mut Vec<Do>) {
-        let m = crate::start_fx::metrics();
-        let pal = theme::current();
+    /// The toolbar above the places: the search field and the refresh action.
+    /// The brand lockup (logo + "RForge") lives only in the rail above
+    /// "New Experience" (`start_rail_brand`), so it is not repeated here.
+    fn start_search_header(&mut self, ui: &mut egui::Ui, todo: &mut Vec<Do>) {
+        let busy = self.start.busy() || self.cloud.busy();
         let avail = ui.available_width();
-        let logo = 30.0 * m.scale;
-        let name_font = egui::FontId::proportional(m.title);
-        let name_w = ui
-            .painter()
-            .layout_no_wrap("RForge".into(), name_font.clone(), pal.text)
-            .size()
-            .x;
-        let brand_w = logo + 10.0 + name_w;
-        let search_w = (avail - brand_w - 44.0 - 24.0).min(280.0);
-        let stacked = search_w < 130.0;
-
+        let right_w = 34.0 + if busy { 26.0 } else { 0.0 };
+        let search_w = (avail - right_w - 16.0).max(130.0);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            crate::icons::monogram(ui, logo);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(RichText::new("RForge").size(m.title).strong().color(pal.text));
-                ui.label(
-                    RichText::new(rustudio_core::i18n::t("Create, open and share your places"))
-                        .size(m.small)
-                        .color(pal.text_dim),
-                );
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let busy = self.start.busy() || self.cloud.busy();
-                if square_icon_button(ui, "refresh", 34.0, !busy)
-                    .on_hover_text(rustudio_core::i18n::t("Refresh"))
-                    .clicked()
-                {
-                    todo.push(Do::Refresh);
-                }
-                if busy {
-                    ui.spinner();
-                }
-                if !stacked {
-                    rounded_icon_input(
-                        ui,
-                        "start_search_input",
-                        &mut self.start.search,
-                        "search",
-                        "Search",
-                        search_w.max(130.0),
-                        34.0,
-                        true,
-                    );
-                }
-            });
-        });
-        if stacked {
-            ui.add_space(8.0);
-            let w = ui.available_width();
+            ui.spacing_mut().item_spacing.x = 8.0;
             rounded_icon_input(
                 ui,
                 "start_search_input",
                 &mut self.start.search,
                 "search",
                 "Search",
-                w,
+                search_w,
                 34.0,
                 true,
             );
-        }
+            if busy {
+                ui.spinner();
+            }
+            if square_icon_button(ui, "refresh", 34.0, !busy)
+                .on_hover_text(rustudio_core::i18n::t("Refresh"))
+                .clicked()
+            {
+                todo.push(Do::Refresh);
+            }
+        });
     }
 
     /// The foot of the rail: who is signed in, and Settings beside it. Both used
@@ -1258,7 +1221,7 @@ impl Editor {
                     }),
             )
             .show(ui, |ui| {
-                self.start_brand_header(ui, todo);
+                self.start_search_header(ui, todo);
                 if let Some(e) = self.cloud.open_error.clone().or(self.start.url_error.clone()) {
                     ui.add_space(8.0);
                     egui::Frame::new()
