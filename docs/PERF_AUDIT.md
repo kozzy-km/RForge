@@ -1,0 +1,351 @@
+# Auditoría de rendimiento y bug de ventanas flotantes
+
+Estado:
+
+- **§1 (bug de ventanas flotantes): ARREGLADO** en esta rama, con tests.
+- **§2.E1 (medición): HECHO** — el profiler ahora mide el chrome del editor
+  (scopes + contadores), y hay un kit reproducible para medir en un place
+  grande. Ver §3.
+- **§2.A / B / C / D / F: pendientes**, siguen siendo propuesta. Se harán en
+  turnos posteriores, cada uno como PR independiente y **justificado por una
+  captura** tomada con el kit de E1.
+
+Todo lo de abajo está verificado leyendo el código de la rama (`b116bdc`, ya con
+el PR #11).
+
+---
+
+## 1. Bug de las ventanas flotantes (la captura a mitad del arrastre)
+
+### Síntoma
+- Al mover una ventana flotante, el marco/sombra aparece **"multiplicado"**
+  (varias copias fantasma detrás).
+- Los elementos del **Explorer no se ven** en modo ventana (antes sí).
+
+### Causa raíz (confirmada) — regresión del PR #9, no de los arreglos de FPS
+Un panel flotante se dibuja por `Viewer { window: None }` (`src/app.rs:6470`),
+así que pasa por `Viewer::ui`, que llama `panel_fx::enter(ui, tab.key())`
+**cada frame** y enruta el cuerpo por `docked_panel` (`src/app.rs:4586,4613`).
+
+Pero la lista de paneles "vivos" que recibe `panel_fx::tick` solo incluye los
+paneles **anclados** (dock):
+
+```rust
+// src/app.rs:6918
+let live: HashSet<&'static str> =
+    self.dock.iter_all_tabs().map(|(_, tab)| tab.key()).collect();
+crate::panel_fx::tick(&ctx, &live, |key| self.ed.take_panel_paint(key));
+```
+
+Una ventana flotante **no está en el dock**, por lo que su key **no está en
+`live`**. Entonces `panel_fx::tick` (`src/panel_fx.rs:147`) la trata como
+"cerrada" **cada frame**:
+
+1. La quita de `entered` y le añade un **ghost que se desvanece** → una copia
+   fantasma por frame. Como arrastrar pide repintado continuo, se acumulan
+   varias copias en posiciones anteriores ⇒ el efecto **"multiplicado"**.
+2. Al frame siguiente `enter` no la encuentra en `entered`, reinicia el ramp de
+   entrada ⇒ opacidad atascada en ~10 % (`panel_fx::opacity` arranca en 0.1)
+   ⇒ el Explorer parece **vacío**.
+
+El chrome (título) sí se ve porque se dibuja fuera de `docked_panel`, a opacidad
+completa; solo el cuerpo (los items) queda al 10 %.
+
+### Qué más se ve afectado
+**Todos los paneles que usan `panel_fx::enter` y `docked_panel`**: Explorer,
+Properties y Output, en modo ventana flotante. La razón por la que en tu captura
+Properties se ve bien es que estaba **anclado** (en `live`); si la flotaras,
+tendría el mismo problema. El 3D, los tabs de documento y el editor de scripts
+no usan `panel_fx::enter`, así que no se ven afectados.
+
+### Arreglo aplicado
+La lista de "vivos" se construye ahora en una función propia, testeable, que
+incluye **dock + ventanas flotantes** (`src/app.rs`, `live_panel_keys`):
+
+```rust
+pub(crate) fn live_panel_keys(
+    dock: &egui_dock::DockState<Tab>,
+    floating: &crate::mobile_windows::MobileWindowManager,
+) -> std::collections::HashSet<&'static str> {
+    let mut live: std::collections::HashSet<&'static str> =
+        dock.iter_all_tabs().map(|(_, tab)| tab.key()).collect();
+    live.extend(floating.windows().iter().map(|w| w.tab.key()));
+    live
+}
+```
+
+y `finish_frame` la usa: `let live = live_panel_keys(&self.dock, &self.mobile_windows);`.
+
+- El panel flotante se considera "presente": `tick` **no** lo marca como cerrado
+  (sin ghosts), `entered` persiste (ramp completo, items visibles), y la caché del
+  panel se conserva.
+- Las ventanas **minimizadas** siguen en `windows()`, así que también conservan
+  su entrada y su caché: minimizar al riel no es cerrar.
+- La animación real de cierre (Dock Back / Close) la sigue haciendo
+  `mobile_windows::paint_exiting` con su propio ghost, así que no se pierde nada.
+- No toca el render ni el viewport: cero riesgo de pérdida de calidad de preview.
+
+### Protección contra una regresión que el arreglo habría introducido
+Antes del arreglo, un panel flotante estaba siempre "entrando", así que
+`docked_panel` tomaba la ruta de **dibujo simple** (una tessellation). Con el
+arreglo, un panel flotante ya asentado pasaría a la ruta de **captura** de la
+caché: como la geometría de la ventana cambia en cada frame del arrastre, la
+caché nunca acierta y se pagaría una **segunda tessellation por frame** — justo
+el coste que el PR #11 eliminó para el header animado.
+
+Por eso `mobile_windows::show` ahora publica **movimiento de UI** mientras una
+ventana se arrastra, se redimensiona, tiene un spring en marcha o se está
+disolviendo (`chrome_springs_moving` + `motion::mark_ui_anim`):
+
+- el panel alojado se dibuja **una vez** por frame, sin captura (mismo coste que
+  antes del arreglo);
+- y de paso el viewport 3D puede reutilizar su textura de escena cacheada
+  mientras solo se mueve el chrome, que es exactamente para lo que existe la
+  señal (PR #11). Solo reutiliza si la firma de la escena no cambió, y nunca
+  durante Play.
+
+Cuando todo está asentado el flag es `false`, así que no pide frames extra.
+
+### Tests del arreglo
+- `src/app.rs`, `mod panel_liveness_tests` (4 tests): un panel flotante cuenta
+  como abierto (Explorer, Properties y Output), uno minimizado también, uno
+  anclado sigue contando, y uno **realmente cerrado** desaparece de `live` (para
+  que el fundido de salida siga ocurriendo).
+- `src/panel_fx.rs` (2 tests nuevos): un panel que sigue dibujando cada frame con
+  su key en `live` termina su ramp a opacidad completa y **nunca** genera ghost;
+  y el modo de fallo que se elimina queda documentado como contrato — una key
+  ausente de `live` genera **un ghost por frame** (las copias "multiplicadas").
+- `src/mobile_windows.rs` (2 tests nuevos): `chrome_springs_moving` solo reporta
+  movimiento mientras algo se mueve (incluido el overshoot del spring, que cuenta
+  como asentado), y un paso flotante en movimiento publica la señal de UI que
+  `panel_cache` lee al frame siguiente.
+
+CI: `panel_liveness_tests::`, `panel_fx::`,
+`mobile_windows::tests::chrome_springs`,
+`mobile_windows::tests::a_moving_floating_pass`
+(`.github/workflows/android-apk.yml`).
+
+---
+
+## 2. Auditoría de rendimiento (sin pérdida de calidad)
+
+El motor ya está bastante maduro: culling de frustum + oclusión, LOD,
+instancing, batching estático/dinámico con reconstrucción limitada por tasa,
+GC de Luau incremental con presupuesto por frame, calidad automática adaptativa
+con histéresis, y formato HDR reducido en móvil (`scene_hdr_format`). Las
+propuestas atacan lo que **queda**, sobre todo trabajo por frame en edición y
+coste de CPU/GPU en escenas grandes.
+
+### A. Trabajo por frame en edición que se puede omitir (ganancia alta, riesgo bajo)
+
+- **A1. Bloque de pintado sin gatear (`src/viewport.rs:1619–1660`).** El early-out
+  `reuse_ui_anim` de PR #11 está dentro de `draw_world` (2436), pero este bloque
+  sigue corriendo cada frame aunque solo se mueva el chrome: `hover_pick`,
+  `handles`, `sync_view_draws`, `grid_lines`, `frame_lighting`, y el envío
+  `scene.set_frame`. Gatearlo con `!reuse_ui_anim` (recalculando
+  `scene_sig = doc.journal_end + cam.pos + cam.forward`) omite todo ese trabajo
+  de preparación en frames de pura animación de UI. El frame ya se omite
+  visualmente, así que reutilizar la escena del frame anterior es seguro.
+  *Nota:* hay que verificar que `sync_view_draws` no alimente también el
+  `wire_frame` del frame saltado (ver A3).
+
+- **A2. `frame_lighting` completo en cada frame de edición**
+  (`game_view.rs:3599`): `sync_sky`, `sync_indoor`, `sync_studs`, gather de luces
+  con culling de frustum y cálculo de cascadas de sombra. En una escena estática
+  sin cambios esto es trabajo repetido. Cachear el resultado por
+  `(journal_end, firma de cámara, perfil de calidad)` y reutilizarlo cuando no
+  cambie nada. Ganancia notable en escenas con muchas luces.
+
+- **A3. `wire_geometry` cada frame** (`viewport.rs:1810`). Los gizmos, cajas de
+  selección y rejilla se reconstruyen aunque nada se mueva. Cachear por
+  `(selección, journal_end, cámara, rejilla)`; en frames de chrome estático el
+  `wire_frame` puede reutilizarse (el render del frame se omite de todos modos).
+
+- **A4. `grid_lines` reconstruida cada frame** (`viewport.rs:1830`). La rejilla
+  solo depende de `grid_size`. Cachear el `Vec<LineVertex>` por `grid_size` en vez
+  de regenerarlo cada frame.
+
+- **A5. `draw_view_gui` reconstruye los batches de GUI cada frame**
+  (`game_view.rs:2599`, `world_batches.clear()`). Solo es necesario si hay GUI
+  animada, partículas o beams vivos. Cuando la escena es estática y no hay
+  efectos animados, reutilizar los batches (gate por `journal_end` + firma de
+  efectos). Hay que conservar el `clear()` cuando sí hay partículas/beams para no
+  acumular geometría.
+
+### B. Coste de CPU/GPU en escenas grandes (ganancia alta, riesgo medio)
+
+- **B1. `frame_lighting::gather` recorre las luces cada frame.** En lugares con
+  miles de luces el gather + culling es O(n). Mantener un índice espacial
+  (grid/celdas) de luces y consultar solo las celdas visibles por el frustum,
+  actualizado por marks del journal. Reduce el coste de iluminación en proyectos
+  grandes sin tocar la calidad.
+
+- **B2. Reconstrucción estática y escaneo de partes "quiet".** Ya está limitada
+  por tasa (`last_rebuild`), pero en un lugar enorme el escaneo de qué partes
+  pasaron de dinámicas a estáticas puede ser costoso. Confirmar que el escaneo es
+  incremental (solo partes marcadas por el journal) y no un barrido completo del
+  documento cada intervalo.
+
+- **B3. Subida de buffers de instancias.** `instance_buf` se reescribe con las
+  instancias dinámicas cada frame (`render.rs:6839`); el buffer solo crece
+  (next_power_of_two), bien. Verificar que las instancias **estáticas** no se
+  resuban cada frame (deberían quedar en buffers estáticos y solo subirse las
+  dinámicas). Si se resube todo, separar el upload estático del dinámico.
+
+### C. UI / egui (ganancia media, riesgo bajo)
+
+- **C1. `exit_fx::tick` clona los shapes del Foreground cada frame**
+  (`src/exit_fx.rs:117`) solo para detectar cierres. En escenas con mucha UI esto
+  es una asignación/clonado por frame. Optimización: rastrear presencia por layer
+  (p. ej. un hash de la lista de layers con shapes) y clonar únicamente cuando un
+  layer desaparece, no cada frame.
+
+- **C2. Paneles flotantes usan `docked_panel` (capture/replay).** El arreglo de §1
+  ya añade el marcado de `ui_anim` durante el arrastre/redimensión/spring, así que
+  la doble tessellation durante el movimiento **ya no ocurre**. Lo que queda por
+  valorar (medir antes con `ui_floating_body` vs `panel_capture`) es dibujar el
+  cuerpo flotante **directamente**, sin captura, incluso en reposo: la ventana ya
+  tiene su propio chrome y no necesita la caché de panel anclado. Ganancia
+  esperada: una tessellation menos al asentarse y menos memoria de snapshots.
+
+### D. Luau (ganancia media, riesgo bajo)
+
+- **D1. `gc_full` en momentos sensibles.** `gc_full` hace un ciclo completo
+  (puede ser un pico de varios ms). Confirmar que solo se llama al cambiar de
+  lugar / `onTrimMemory` y nunca durante juego o arrastre. El `gc_step`
+  incremental ya está bien presupuestado (`runtime.rs:7883`); no tocarlo.
+
+- **D2. Scheduler por frame.** Verificar que `Runtime::step` no dispare eventos
+  innecesarios cuando no hay scripts activos (p. ej. Heartbeat sin conexiones).
+  El profiler de scripts (`script_profiler.rs`) ya permite medir; usarlo para
+  confirmar antes de cambiar.
+
+### E. Medición (hacer primero para no optimizar a ciegas)
+
+- **E1. Usar el profiler integrado — HECHO, ver §3.** El profiler ya existía,
+  pero el **chrome del editor estaba casi invisible**: `Cat::Ui` tenía unos pocos
+  scopes (dock, los tres paneles grandes, ribbon) y **ningún contador**, y las
+  ventanas flotantes se dibujaban **después** de que el scope `dock_panels` se
+  cerrara, así que no aparecían en ningún scope. Una captura podía decir
+  "16 ms de UI" sin poder decir de qué parte. E1 cierra ese hueco; no optimiza
+  nada todavía.
+
+### F. Soporte de 32 bits (futuro, no ahora)
+
+- El formato HDR ya cae a `Rgba8Unorm` cuando no hay float RTs
+  (`scene_hdr_format`), y la calidad automática reduce detalle. Para 32-bit el
+  cuello será **memoria** (texturas, buffers, heap de Luau). Cuando se aborde:
+  presupuestar memoria de texturas/atlases, limitar el tamaño de
+  `instance_buf`/buffers estáticos, y vigilar el heap de Luau (el `gc_step` ya
+  tiene umbral de 32 MB). Esto es fase posterior, como pediste.
+
+---
+
+## 3. E1 aplicado: qué se añadió y cómo se usa
+
+### Instrumentación (sin cambios de comportamiento)
+
+Scopes nuevos, todos `Cat::Ui` (tabla completa y comentada en `src/ui_profile.rs`):
+
+| scope | archivo | qué cubre |
+|---|---|---|
+| `panel_capture` | `panel_cache.rs` | **fallo** de caché: dibujar + retessellar |
+| `panel_anim_draw` | `panel_cache.rs` | dibujo sin captura mientras el chrome anima |
+| `panel_windows` | `app.rs` | ventanas nativas emergentes (una por ventana del SO) |
+| `ui_floating_windows` | `mobile_windows.rs` | todo el paso de ventanas flotantes |
+| `ui_floating_body` | `mobile_windows.rs` | el dibujo de los paneles alojados |
+| `ui_floating_exit` | `mobile_windows.rs` | fundidos de cierre / minimizado |
+| `panel_fx_tick` | `panel_fx.rs` | el diff abierto/cerrado de cada frame |
+| `panel_fx_ghosts` | `panel_fx.rs` | clonar + fundir el último paint del panel |
+| `ui_exit_fx` | `exit_fx.rs` | el fundidor de capas completo |
+| `ui_exit_fx_capture` | `exit_fx.rs` | fotografiar las capas Foreground |
+| `ui_exit_fx_fade` | `exit_fx.rs` | fundir las superficies que salen |
+| `ui_counters` | `ui_profile.rs` | el coste del propio muestreo |
+
+`panel_replay` (acierto de caché) ya existía: ahora su **ratio** contra
+`panel_capture` dice si la caché está funcionando en un place grande.
+
+Contadores nuevos (`src/ui_profile.rs`, publicados en `finish_frame` después de
+los fundidores): `dock tabs`, `floating windows`, `floating windows minimized`,
+`popped-out windows`, `panel snapshots`, `panel ghosts`, `exit ghosts`,
+`ui animating`. Son **estado muestreado**, no acumuladores: con el profiler
+apagado `sample()` vuelve tras una sola carga atómica (~1 ns), así que no hay
+coste añadido en el camino caliente.
+
+Lecturas clave:
+
+- `panel ghosts` que **no baja** mientras arrastras una ventana = el bug de §1.
+  Debe ser 0 para una ventana que solo se mueve.
+- `panel snapshots` en 3 con `panel_replay` dominando `panel_capture` = la caché
+  funciona. Lo contrario con el editor quieto es una regresión.
+- `ui animating` en 1 explica los fallos de caché: mientras el chrome se mueve, la
+  geometría del dock cambia cada frame y los paneles se redibujan a propósito
+  (PR #11).
+
+### Kit de medición reproducible
+
+- **`tools/perf/gen_place.py`** — genera un place grande **determinista**
+  (`.rbxlx`): `--preset small|medium|large|huge` o `--parts/--blocks/--lights/
+  --moving/--scripts`. Partes con formas, materiales, colores, tamaños y
+  rotaciones variados (partes idénticas se instanciarían en un solo draw y
+  esconderían el coste), agrupadas en Models, con luces, partes sin anclar para
+  el solver, workers Luau con Heartbeat, y un **script de cámara fija** para que
+  dos capturas sean comparables. `--preset large` = 60 000 partes, 400 luces,
+  42 MB, en menos de un segundo.
+- **`tools/perf/measure.py`** — captura, resume y compara:
+  - suma el coste *self* por categoría y da el **total de UI** y su porcentaje
+    del frame, con los scopes del chrome ordenados por coste y sus contadores;
+  - hace **A/A primero** (dos capturas del mismo binario) para medir el ruido de
+    la máquina, y **rechaza** declarar una mejora que quepa en ese ruido;
+  - lee el `verdict` del CLI (`--profile-diff`), nunca inventa su propio test de
+    significación;
+  - avisa si la captura se tomó con `--no-ui` (el chrome nunca se dibujó, así que
+    el total de UI no es el coste del editor).
+
+Ambos tienen `--self-test`, que corre en CI sin GPU, sin display y sin place.
+
+### Receta
+
+```sh
+python3 tools/perf/gen_place.py --preset large --out /tmp/perf-large.rbxlx
+python3 tools/perf/measure.py --bin rustudio --place /tmp/perf-large.rbxlx \
+    --out /tmp/e1 --mode play --seconds 10 --instr --aa
+```
+
+**Trampa importante:** `--headless` solo es legal con `--no-ui`, y `--no-ui` no
+dibuja los paneles. Para medir el chrome hay que capturar **con la UI activa** y
+sin `--headless`; `--profile-capture` relanza la app dentro de gamescope en Linux,
+así que no hace falta display. Mejor aún un **place real**: `place_a`, `place_b`,
+`place_c` son los que ya usa el gate de `tools/fidelity/fidelity.py perf`.
+
+Detalle completo en `docs/PROFILING.md` («Measuring the editor chrome (E1)»).
+
+### Regla de aceptación para las fases siguientes
+
+Ninguna optimización de A/B/C/D entra sin:
+
+1. una captura **antes** en un place grande que muestre el coste en el scope que
+   se quiere atacar (no "creo que está ahí");
+2. una captura **después** del mismo place, misma cámara, mismo `--window`,
+   mismo modo, con `--instr`;
+3. un A/A que demuestre que la máquina es lo bastante silenciosa, y un
+   `verdict` del CLI que no sea `noise`;
+4. **cero** scopes con `verdict: slower` sin explicación, y los contadores del
+   chrome sin cambios inesperados (p. ej. `panel ghosts` > 0 en reposo);
+5. los tests de UI/fidelidad y el gate de fps existentes en verde, sin pérdida de
+   calidad de preview.
+
+---
+
+## Orden recomendado
+
+1. ~~**Bug de ventanas flotantes** (§1)~~ — **hecho** en esta rama, con tests.
+2. ~~**E1 (medición)**~~ — **hecho** en esta rama (§3).
+3. **A1–A5** — trabajo por frame en edición (alta ganancia, bajo riesgo).
+4. **C1–C2** — UI/egui (ganancia media).
+5. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
+6. **D1–D2** — Luau (verificación).
+7. **F** — 32-bit, fase futura.
+
+Cada paso se entrega como PR independiente con sus tests y verificación de CI,
+sin pérdida de calidad de preview, como siempre.

@@ -79,6 +79,74 @@ Instructions are the unit when both captures counted them, else ms.
 Before trusting a ms `slower` under ~30 %, repeat both captures or switch to
 `--instr`.
 
+## Measuring the editor chrome (E1)
+
+Two traps, both of which produce a capture that looks fine and says nothing
+about the UI:
+
+- **`--headless` is only legal with `--no-ui`** (`src/lib.rs` refuses the pair),
+  and `--no-ui` never draws the panels. To measure the chrome, capture with the
+  UI **on** and no `--headless`. `--profile-capture` makes the run a test run, so
+  on Linux it re-runs itself inside gamescope: no display needed.
+- **The camera and the window size are part of the fixture.** Two captures from
+  different cameras or window sizes are not comparable. Pass `--window WxH`
+  (and `--fixed-dt 1/60` for the same simulated frames), or use a place whose
+  camera script pins it — `tools/perf/gen_place.py` writes one.
+
+`tools/perf/measure.py` wraps the whole loop:
+
+```sh
+# A large, reproducible place (the real places are better still, see below).
+python3 tools/perf/gen_place.py --preset large --out /tmp/perf-large.rbxlx
+
+# One capture of the editor, plus the A/A noise floor of this machine.
+python3 tools/perf/measure.py --bin rustudio --place /tmp/perf-large.rbxlx \
+    --out /tmp/e1 --mode play --seconds 10 --instr --aa
+
+# The same place on the candidate build, judged against the baseline.
+python3 tools/perf/measure.py --bin rustudio-candidate --place /tmp/perf-large.rbxlx \
+    --out /tmp/e1-after --against /tmp/e1/base-a.rsprof --instr
+
+# Re-read captures already on disk (no RForge needed).
+python3 tools/perf/measure.py --report /tmp/e1/base-a.rsprof
+python3 tools/perf/measure.py --diff /tmp/e1/base-a.rsprof /tmp/e1-after/base-a.rsprof
+```
+
+It prints the per-category self cost, the **UI total** and its share of the
+frame, the chrome's scopes sorted by cost, and the chrome's counters. On a
+diff it reads the CLI's `verdict` and refuses to call a change a win when the
+A/A control (the same build against itself) moved as much — see the noise rule
+above. Both scripts have a `--self-test` that CI runs.
+
+Prefer a **real** place when you have one: the fidelity harness's `place_a`
+(`~/.local/share/rustudio/places/place-a.rbxl`), `place_b` (`~/games/place-b`,
+place file `place-b/og.rbxl`) and `place_c` (`~/games/place-c`) are the ones the
+perf gate already uses (`tools/fidelity/fidelity.py perf`, 60 fps floor).
+`gen_place.py` is the reproducible stand-in for when they are not on the machine.
+
+### The chrome's scopes and counters
+
+`src/ui_profile.rs` documents the full table. In short: `dock_panels` (the dock),
+`panel_replay` / `panel_capture` / `panel_anim_draw` (the paint cache: hit, miss,
+and the deliberate redraw while the chrome animates), `panel_windows` (native
+pop-out OS windows), `ui_floating_windows` / `ui_floating_body` /
+`ui_floating_exit` (the in-app floating windows: whole pass, hosted panels,
+close dissolves), `panel_fx_tick` / `panel_fx_ghosts` and `ui_exit_fx` /
+`ui_exit_fx_capture` / `ui_exit_fx_fade` (the exit faders), `ui_counters` (the
+sampling itself). All are `Cat::Ui`.
+
+Counters: `dock tabs`, `floating windows`, `floating windows minimized`,
+`popped-out windows`, `panel snapshots`, `panel ghosts`, `exit ghosts`,
+`ui animating`. Two readings worth remembering:
+
+- `panel ghosts` that never falls while a window is dragged means a panel is
+  being read as closed every frame — the floating-window bug. It should be 0
+  for a window that is merely moving.
+- `panel snapshots` at 3 with `panel_replay` dominating `panel_capture` means
+  the paint cache is working; the reverse on a stationary editor is a regression.
+  `ui animating` at 1 explains misses: while the chrome moves, the dock geometry
+  changes every frame and panels deliberately redraw.
+
 ## Categories
 
 Frame, Render (CPU side), GPU (timestamp queries, on the GPU lane), UI

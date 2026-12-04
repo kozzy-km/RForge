@@ -113,6 +113,26 @@ pub fn window_id_for_tab(tab: &Tab) -> String {
     }
 }
 
+/// True while a window's entrance, collapse/expand or focus transition is still
+/// moving, so the floating pass is UI-only motion this frame.
+///
+/// The springs are allowed to overshoot on the way in (that settle is the point
+/// of a springy window), so "settled" is a tolerance around the target rather
+/// than an exact hit — a value that only approaches its target must not keep
+/// asking for frames forever. With Interface animations off every value is
+/// already at its target, so this is false and the pass asks for nothing.
+pub(crate) fn chrome_springs_moving(
+    appear: f32,
+    expand: f32,
+    expand_target: f32,
+    focus: f32,
+) -> bool {
+    const EPS: f32 = 1e-3;
+    (appear - 1.0).abs() > EPS
+        || (expand - expand_target).abs() > EPS
+        || (focus > EPS && focus < 1.0 - EPS)
+}
+
 /// Distinguishes a title-bar tap (toggle collapse) from a drag or a click on
 /// title-bar action buttons (Dock / Close).
 pub fn is_title_tap(
@@ -1080,6 +1100,9 @@ impl MobileWindowManager {
         });
         if !self.exiting.is_empty() {
             ctx.request_repaint();
+            // A dissolve is UI-only motion too, and this runs before `show`'s
+            // early return for "no windows left", so it has to mark here.
+            crate::motion::mark_ui_anim(ctx);
         }
     }
 
@@ -1093,8 +1116,18 @@ impl MobileWindowManager {
         modal_open: bool,
         mut render_body: impl FnMut(&mut egui::Ui, &mut Tab),
     ) -> Vec<MobileWindowAction> {
+        // E1 (docs/PERF_AUDIT.md): the floating windows draw *after* the
+        // `dock_panels` scope closes, so before this they were the one part of
+        // the editor chrome no capture could see. `ui_floating_windows` is the
+        // whole pass; `ui_floating_body` is the hosted panels' own draw, so the
+        // window furniture (title bars, grips, shadows, springs) is the
+        // difference between the two.
+        let _p = rustudio_core::bench::scope("ui_floating_windows");
         self.clamp_all(bounds);
-        self.paint_exiting(ctx);
+        {
+            let _e = rustudio_core::bench::scope("ui_floating_exit");
+            self.paint_exiting(ctx);
+        }
         if self.windows.is_empty() {
             return Vec::new();
         }
@@ -1123,6 +1156,9 @@ impl MobileWindowManager {
         let mut to_remove: Vec<usize> = Vec::new();
         let mut to_minimize: Vec<usize> = Vec::new();
         let mut to_focus: Option<usize> = None;
+        // True while a window is dragged, resized, springing or dissolving:
+        // UI-only motion, published at the end of the pass (see below).
+        let mut chrome_moving = false;
 
         for &idx in &order {
             if self.windows[idx].minimized {
@@ -1168,6 +1204,10 @@ impl MobileWindowManager {
                 is_focused,
                 FOCUS_ANIM_SECS,
             );
+            let expand_target = if collapsed { 0.0 } else { 1.0 };
+            if chrome_springs_moving(appear_t, expand_t, expand_target, focus_ease) {
+                chrome_moving = true;
+            }
 
             let mut vis_size = Vec2::new(
                 collapsed_sz.x + (expanded_size.x - collapsed_sz.x) * expand_ease,
@@ -1432,6 +1472,7 @@ impl MobileWindowManager {
 
                     if title_resp.dragged() {
                         to_focus = Some(idx);
+                        chrome_moving = true;
                         let delta = title_resp.drag_delta();
                         if let Some(state) = self.title_press.get_mut(&win_id) {
                             state.accumulated_dist += delta.length();
@@ -1521,7 +1562,10 @@ impl MobileWindowManager {
                             if expand_ease < 0.999 {
                                 child_ui.multiply_opacity(expand_ease);
                             }
-                            render_body(&mut child_ui, &mut self.windows[idx].tab);
+                            {
+                                let _b = rustudio_core::bench::scope("ui_floating_body");
+                                render_body(&mut child_ui, &mut self.windows[idx].tab);
+                            }
                         }
 
                         if !self.windows[idx].collapsed {
@@ -1540,6 +1584,7 @@ impl MobileWindowManager {
                         }
                         if corner_resp.drag_started() || corner_resp.dragged() {
                             to_focus = Some(idx);
+                            chrome_moving = true;
                             self.windows[idx].resize_by(corner_resp.drag_delta(), bounds, title_h);
                             self.preferred_height.insert(win_id.clone(), self.windows[idx].size[1]);
                         }
@@ -1560,6 +1605,7 @@ impl MobileWindowManager {
                             }
                             if right_resp.drag_started() || right_resp.dragged() {
                                 to_focus = Some(idx);
+                                chrome_moving = true;
                                 self.windows[idx].resize_by(
                                     Vec2::new(right_resp.drag_delta().x, 0.0),
                                     bounds,
@@ -1584,6 +1630,7 @@ impl MobileWindowManager {
                             }
                             if bottom_resp.drag_started() || bottom_resp.dragged() {
                                 to_focus = Some(idx);
+                                chrome_moving = true;
                                 self.windows[idx].resize_by(
                                     Vec2::new(0.0, bottom_resp.drag_delta().y),
                                     bounds,
@@ -1681,6 +1728,19 @@ impl MobileWindowManager {
         }
         if !primary_down {
             self.title_press.clear();
+        }
+
+        // A window that is moving, resizing, springing or dissolving is UI-only
+        // motion. Publishing it keeps the hosted panel on the plain draw path
+        // instead of re-tessellating into the paint cache every frame
+        // (src/panel_cache.rs), and lets the 3D view reuse its cached scene
+        // texture while only the chrome moves (src/motion.rs). Without this, a
+        // floating panel that has finished its entrance would try to refresh
+        // its snapshot on every frame of a drag, since the window's geometry
+        // changes each frame and the cache can never match.
+        if chrome_moving || !self.exiting.is_empty() {
+            ctx.request_repaint();
+            crate::motion::mark_ui_anim(ctx);
         }
 
         actions
@@ -1969,6 +2029,36 @@ mod tests {
         assert_eq!(rendered_tabs, vec![Tab::Explorer]);
     }
 
+    /// A window that is still arriving is UI-only motion, and the pass must
+    /// publish that: `panel_cache` reads the previous frame's mark to draw the
+    /// hosted panel once instead of re-tessellating it into a snapshot whose
+    /// geometry changes every frame of the move.
+    #[test]
+    fn a_moving_floating_pass_publishes_ui_only_motion() {
+        let _pin = crate::motion::test_support::pin(true);
+        let ctx = egui::Context::default();
+        let bounds = tablet_bounds();
+        let mut mgr = MobileWindowManager::new().with_touch_mode(true);
+        mgr.open_or_focus(Tab::Explorer, "Explorer".into(), bounds);
+        let input = egui::RawInput { screen_rect: Some(bounds), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| {
+            let actions = mgr.show(ui.ctx(), bounds, false, |body_ui, _| {
+                body_ui.label("panel body");
+            });
+            assert!(actions.is_empty());
+        });
+        output.textures_delta.clear();
+        assert!(
+            ctx.data(|d| d.get_temp::<bool>(egui::Id::new("rforge_ui_anim_next")).unwrap_or(false)),
+            "the entrance spring is still running on the first frame"
+        );
+        crate::motion::end_ui_anim_frame(&ctx);
+        assert!(
+            crate::motion::ui_anim_frame(&ctx),
+            "the panel cache reads the previous frame's mark"
+        );
+    }
+
     #[test]
     fn stale_title_press_clears_when_pointer_is_not_down() {
         let ctx = egui::Context::default();
@@ -2134,5 +2224,28 @@ mod tests {
         assert_eq!(close, rect, "no jump on the first frame of the exit");
         let min = exit_rect(ExitKind::Minimize, rect, 28.0, Pos2::new(0.0, 44.0), 0.0);
         assert_eq!(min, Rect::from_min_size(rect.min, Vec2::new(rect.width(), 28.0)));
+    }
+
+    /// A floating window that has finished its entrance must not keep the
+    /// editor on the UI-animation path: that path deliberately skips the panel
+    /// paint cache, so a stuck flag would cost a redraw every frame forever.
+    /// While it *is* moving, the flag is what keeps a dragged window's hosted
+    /// panel from re-tessellating into a snapshot that can never match.
+    #[test]
+    fn chrome_springs_report_motion_only_while_moving() {
+        // Settled, expanded and focused: nothing is moving.
+        assert!(!chrome_springs_moving(1.0, 1.0, 1.0, 1.0));
+        // Settled, collapsed and unfocused.
+        assert!(!chrome_springs_moving(1.0, 0.0, 0.0, 0.0));
+        // A spring's overshoot on the way in still counts as settled.
+        assert!(!chrome_springs_moving(1.0005, 1.0004, 1.0, 1.0));
+        // Entrance, collapse/expand and focus transitions each count.
+        assert!(chrome_springs_moving(0.0, 1.0, 1.0, 1.0), "entrance");
+        assert!(chrome_springs_moving(0.6, 1.0, 1.0, 1.0), "entrance mid-flight");
+        assert!(chrome_springs_moving(1.0, 0.5, 0.0, 1.0), "collapsing");
+        assert!(chrome_springs_moving(1.0, 0.5, 1.0, 1.0), "expanding");
+        assert!(chrome_springs_moving(1.0, 1.0, 1.0, 0.5), "focus change");
+        // A collapsed window's entrance is still motion.
+        assert!(chrome_springs_moving(0.2, 0.0, 0.0, 0.0));
     }
 }

@@ -6466,7 +6466,12 @@ impl RustudioApp {
             d.insert_temp(egui::Id::new("egui_dock_separator_dragged"), sep_now);
         });
         self.reset_document_tabs();
-        self.panel_windows(&ctx, &windows, dock_rect);
+        {
+            // E1: native pop-out windows are their own egui viewports, outside
+            // `dock_panels` above, so they need their own scope.
+            let _p = rustudio_core::bench::scope("panel_windows");
+            self.panel_windows(&ctx, &windows, dock_rect);
+        }
         // Render touch-friendly in-viewport floating windows (draggable, resizable, click-to-collapse).
         self.mobile_windows.set_touch_mode(
             cfg!(target_os = "android") || rustudio_core::rustudio_settings::mobile_floating_windows(),
@@ -6914,10 +6919,18 @@ impl RustudioApp {
         // windows have, without a change at each of their call sites.
         // Docked panels that left the dock this frame dissolve with their real
         // last paint when the panel cache had one (src/panel_fx.rs).
-        let live: std::collections::HashSet<&'static str> =
-            self.dock.iter_all_tabs().map(|(_, tab)| tab.key()).collect();
+        let live = live_panel_keys(&self.dock, &self.mobile_windows);
         crate::panel_fx::tick(&ctx, &live, |key| self.ed.take_panel_paint(key));
         crate::exit_fx::tick(&ctx);
+        // E1 (docs/PERF_AUDIT.md): the chrome's counters, after the faders so the
+        // ghost counts are this frame's. One atomic load when nothing records.
+        crate::ui_profile::sample(
+            &ctx,
+            &self.dock,
+            &self.panels,
+            &self.mobile_windows,
+            &self.ed.panel_cache,
+        );
         // Publish this frame's UI-animation marks for the viewport to read next
         // frame (src/motion.rs): the 3D scene rests while only the chrome moves.
         crate::motion::end_ui_anim_frame(&ctx);
@@ -7647,6 +7660,30 @@ pub struct SelectionInfo {
 }
 
 
+/// Every panel key that is still *open* this frame: the docked tabs plus the
+/// tabs hosted by in-app floating windows (`src/mobile_windows.rs`).
+///
+/// "Still open" is not the same as "still docked". A tab dragged out of the dock
+/// into a floating window leaves `DockState`, but its body keeps drawing through
+/// `Viewer::ui` -> `panel_fx::enter`. Feeding only the dock to `panel_fx::tick`
+/// made it read every floating panel as closed on *every* frame: it pushed a
+/// fresh fading ghost each frame (the stacked, "multiplied" copies trailing a
+/// dragged window) and dropped the entrance record, restarting the ramp so the
+/// body sat near `panel_fx::FLOOR` opacity and looked empty while its title bar,
+/// which does not fade, stayed solid.
+///
+/// Minimized windows stay in `windows()`, so they keep their entrance and cache
+/// as well; their own close/minimize dissolve is `mobile_windows::paint_exiting`.
+pub(crate) fn live_panel_keys(
+    dock: &egui_dock::DockState<Tab>,
+    floating: &crate::mobile_windows::MobileWindowManager,
+) -> std::collections::HashSet<&'static str> {
+    let mut live: std::collections::HashSet<&'static str> =
+        dock.iter_all_tabs().map(|(_, tab)| tab.key()).collect();
+    live.extend(floating.windows().iter().map(|w| w.tab.key()));
+    live
+}
+
 /// Coalesces consecutive `egui::Event::Touch { phase: TouchPhase::Move, .. }`
 /// events per `TouchId` within a frame while preserving exact ordering around
 /// `Start` / `End` / `Cancel` events for each finger.
@@ -7751,6 +7788,82 @@ mod playtest_touch_tests {
                 (TouchPhase::Start, 30.0),
                 (TouchPhase::Move, 50.0),
             ]
+        );
+    }
+}
+
+/// The set `panel_fx::tick` diffs against must mean "open", not "docked":
+/// a panel dragged into a floating window keeps fading in and must never be
+/// ghosted. These are the regression tests for the floating-window artefact
+/// (stacked trailing copies of the frame, and an Explorer body stuck near zero
+/// opacity so its rows looked missing).
+#[cfg(test)]
+mod panel_liveness_tests {
+    use super::{default_dock, live_panel_keys, Tab};
+    use crate::mobile_windows::MobileWindowManager;
+    use egui::{Pos2, Rect, Vec2};
+
+    fn bounds() -> Rect {
+        Rect::from_min_size(Pos2::new(0.0, 40.0), Vec2::new(1280.0, 720.0))
+    }
+
+    /// Takes `tab` out of the dock and hosts it in a floating window, exactly
+    /// what a drag-out (or the pop-out button on a touch layout) does.
+    fn pop_out(tab: Tab) -> (egui_dock::DockState<Tab>, MobileWindowManager) {
+        let mut dock = default_dock();
+        let path = dock.find_tab(&tab).expect("the default dock hosts this tab");
+        dock.remove_tab(path);
+        let mut floating = MobileWindowManager::new();
+        floating.open_or_focus(tab, "Panel".into(), bounds());
+        (dock, floating)
+    }
+
+    #[test]
+    fn a_floating_panel_counts_as_open() {
+        for tab in [Tab::Explorer, Tab::Properties, Tab::Output] {
+            let (dock, floating) = pop_out(tab);
+            assert!(
+                dock.iter_all_tabs().all(|(_, t)| t.key() != tab.key()),
+                "{} must really have left the dock for this test to mean anything",
+                tab.key()
+            );
+            let live = live_panel_keys(&dock, &floating);
+            assert!(
+                live.contains(tab.key()),
+                "a floating {} is open, not closed",
+                tab.key()
+            );
+        }
+    }
+
+    #[test]
+    fn a_minimized_floating_panel_counts_as_open() {
+        let (dock, mut floating) = pop_out(Tab::Explorer);
+        floating.windows_mut()[0].minimized = true;
+        let live = live_panel_keys(&dock, &floating);
+        assert!(
+            live.contains("explorer"),
+            "minimizing to the rail is not closing: the entrance and cache stay"
+        );
+    }
+
+    #[test]
+    fn a_docked_panel_still_counts_as_open() {
+        let dock = default_dock();
+        let live = live_panel_keys(&dock, &MobileWindowManager::new());
+        for key in ["explorer", "properties", "output"] {
+            assert!(live.contains(key), "{key} is docked");
+        }
+    }
+
+    #[test]
+    fn a_really_closed_panel_is_absent() {
+        let (dock, mut floating) = pop_out(Tab::Explorer);
+        assert!(floating.close("explorer").is_some());
+        let live = live_panel_keys(&dock, &floating);
+        assert!(
+            !live.contains("explorer"),
+            "closing the window must still let the panel fade out"
         );
     }
 }

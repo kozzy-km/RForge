@@ -18,6 +18,16 @@ pub(crate) struct Panels {
     output: Option<Panel>,
 }
 
+impl Panels {
+    /// How many panels have a retained snapshot: a profiler counter (E1).
+    pub(crate) fn snapshot_count(&self) -> usize {
+        [&self.explorer, &self.properties, &self.output]
+            .iter()
+            .filter(|p| p.is_some())
+            .count()
+    }
+}
+
 struct Panel {
     state: State,
     geometry: Geometry,
@@ -133,10 +143,16 @@ impl Editor {
             // a plain egui panel) and keep the previous snapshot so a stationary
             // panel can still replay and the cache refreshes once motion settles.
             if crate::motion::ui_anim_frame(&ctx) {
+                let _a = rustudio_core::bench::scope("panel_anim_draw");
                 draw(self, ui);
                 *self.panel_slot(tab) = saved;
                 return;
             }
+            // E1 (docs/PERF_AUDIT.md): `panel_replay` above is a cache hit; this
+            // is a miss that re-tessellates the panel to refresh the snapshot.
+            // Their ratio in a capture is what says whether the cache is doing
+            // its job on a large place.
+            let _capture = rustudio_core::bench::scope("panel_capture");
             let style = ui.style().clone();
             let start = ctx.begin_ui_snapshot(ui.layer_id());
             draw(self, ui);
