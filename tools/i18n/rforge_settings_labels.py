@@ -8,6 +8,7 @@ ko, zh. Keys are the exact English strings the UI passes to `t()`.
 def register(add):
     # ---- Option labels ----
     add("3D resolution", "Resolución 3D", "Resolução 3D", "Résolution 3D", "3D-Auflösung", "Risoluzione 3D", "Разрешение 3D", "3D解像度", "3D 해상도", "3D 分辨率")
+    add("Adaptive 3D resolution", "Resolución 3D adaptativa", "Resolução 3D adaptativa", "Résolution 3D adaptative", "Adaptive 3D-Auflösung", "Risoluzione 3D adattiva", "Адаптивное разрешение 3D", "アダプティブ3D解像度", "적응형 3D 해상도", "自适应 3D 分辨率")
     add("Ambient occlusion", "Oclusión ambiental", "Oclusão de ambiente", "Occlusion ambiante", "Umgebungsverdeckung", "Occlusione ambientale", "Объёмное затенение", "アンビエントオクルージョン", "앰비언트 오클루전", "环境光遮蔽")
     add("Anti-aliasing", "Antialiasing", "Antisserrilhamento", "Anticrénelage", "Kantenglättung", "Anti-aliasing", "Сглаживание", "アンチエイリアス", "안티앨리어싱", "抗锯齿")
     add("Auto-Save enabled", "Autoguardado activado", "Salvamento automático ativado", "Sauvegarde automatique activée", "Auto-Speichern aktiviert", "Salvataggio automatico attivo", "Автосохранение включено", "自動保存を有効にする", "자동 저장 사용", "启用自动保存")
@@ -56,6 +57,8 @@ def register(add):
     add("Virtual mouse two-finger right-click", "Clic derecho con dos dedos del ratón virtual", "Clique direito com dois dedos do mouse virtual", "Clic droit à deux doigts de la souris virtuelle", "Zwei-Finger-Rechtsklick der virtuellen Maus", "Clic destro con due dita del mouse virtuale", "Правый щелчок двумя пальцами виртуальной мыши", "仮想マウスの2本指右クリック", "가상 마우스 두 손가락 오른쪽 클릭", "虚拟鼠标双指右键单击")
 
     # ---- Choice display values (words; numeric ones fall back to themselves) ----
+    add("Adaptive", "Adaptativo", "Adaptativo", "Adaptatif", "Adaptiv", "Adattivo", "Адаптивно", "アダプティブ", "적응형", "自适应")
+    add("Off (always native)", "Desactivado (siempre nativo)", "Desativado (sempre nativo)", "Désactivé (toujours natif)", "Aus (immer nativ)", "Disattivo (sempre nativo)", "Выкл (всегда нативно)", "オフ（常にネイティブ）", "끄기(항상 네이티브)", "关（始终原生）")
     add("Animate", "Animar", "Animar", "Animer", "Animieren", "Anima", "Анимировать", "アニメーション", "애니메이션", "动画")
     add("Automatic (Native)", "Automático (nativo)", "Automático (nativo)", "Automatique (natif)", "Automatisch (nativ)", "Automatico (nativo)", "Автоматически (нативно)", "自動（ネイティブ）", "자동(네이티브)", "自动（原生）")
     add("Avoid cutout (letterbox)", "Evitar recorte (letterbox)", "Evitar recorte (letterbox)", "Éviter l'encoche (letterbox)", "Aussparung vermeiden (Letterbox)", "Evita il ritaglio (letterbox)", "Избегать выреза (леттербокс)", "カットアウトを避ける（レターボックス）", "컷아웃 방지(레터박스)", "避开挖孔（信箱模式）")

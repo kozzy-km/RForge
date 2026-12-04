@@ -5,6 +5,16 @@ zh. Keys are the exact English strings the UI passes to `t()`.
 
 
 def register(add):
+    add("Holds 60 fps by trimming only the 3D render target when a large viewport cannot keep up, and hands the pixels back when there is headroom. UI and text stay native, your 3D resolution above is the ceiling, and a device that already holds 60 fps is never scaled down.",
+        "Mantiene 60 fps recortando solo el objetivo de renderizado 3D cuando un visor grande no llega, y devuelve los píxeles cuando sobra. La interfaz y el texto siguen nativos, tu resolución 3D de arriba es el techo, y un dispositivo que ya mantiene 60 fps nunca se reduce.",
+        "Mantém 60 fps reduzindo apenas o alvo de renderização 3D quando uma janela grande não acompanha, e devolve os pixels quando há folga. A interface e o texto continuam nativos, sua resolução 3D acima é o teto, e um dispositivo que já mantém 60 fps nunca é reduzido.",
+        "Maintient 60 ips en réduisant uniquement la cible de rendu 3D lorsqu'une grande vue ne suit pas, et rend les pixels quand il y a de la marge. L'interface et le texte restent natifs, votre résolution 3D ci-dessus est le plafond, et un appareil qui tient déjà 60 ips n'est jamais réduit.",
+        "Hält 60 fps, indem nur das 3D-Renderziel verkleinert wird, wenn eine große Ansicht nicht mithält, und gibt die Pixel zurück, wenn Luft ist. UI und Text bleiben nativ, Ihre 3D-Auflösung oben ist die Obergrenze, und ein Gerät, das schon 60 fps hält, wird nie verkleinert.",
+        "Mantiene 60 fps riducendo solo il target di rendering 3D quando una vista grande non riesce a tenerli, e restituisce i pixel quando c'è margine. Interfaccia e testo restano nativi, la risoluzione 3D sopra è il tetto, e un dispositivo che già mantiene 60 fps non viene mai ridotto.",
+        "Удерживает 60 fps, уменьшая только цель рендеринга 3D, когда большое окно просмотра не справляется, и возвращает пиксели при запасе. Интерфейс и текст остаются нативными, разрешение 3D выше — это потолок, а устройство, уже держащее 60 fps, никогда не уменьшается.",
+        "大きなビューポートが追いつかないときに3Dレンダーターゲットだけを縮めて60fpsを維持し、余裕があればピクセルを戻します。UIとテキストはネイティブのまま、上の3D解像度が上限で、すでに60fpsを維持できるデバイスは縮小されません。",
+        "큰 뷰포트가 따라가지 못할 때 3D 렌더 대상만 줄여 60fps를 유지하고, 여유가 있으면 픽셀을 되돌립니다. UI와 텍스트는 네이티브로 유지되고, 위의 3D 해상도가 상한이며, 이미 60fps를 유지하는 기기는 절대 축소되지 않습니다.",
+        "在大视口跟不上时只缩减 3D 渲染目标以维持 60 fps，有余量时再把像素还回去。界面和文本保持原生，上面的 3D 分辨率是上限，已经能维持 60 fps 的设备不会被缩减。")
     add("A folder of <id> or <id>.<ext> files, used only when Roblox's copy of an asset can't be fetched. Empty = off.",
         "Una carpeta de archivos <id> o <id>.<ext>, usada solo cuando no se puede obtener la copia de un recurso de Roblox. Vacío = desactivado.",
         "Uma pasta de arquivos <id> ou <id>.<ext>, usada apenas quando a cópia de um recurso do Roblox não pode ser obtida. Vazio = desativado.",

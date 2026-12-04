@@ -306,6 +306,14 @@ pub const OPTS: &[Opt] = &[
             ("25", "25%"),
         ]),
     },
+    Opt {
+        key: "adaptive_res",
+        cat: "Performance",
+        label: "Adaptive 3D resolution",
+        desc: "Holds 60 fps by trimming only the 3D render target when a large viewport cannot keep up, and hands the pixels back when there is headroom. UI and text stay native, your 3D resolution above is the ceiling, and a device that already holds 60 fps is never scaled down.",
+        env: "RUSTUDIO_PERF_ADAPTIVE_RES",
+        kind: OptKind::Choice(&[("on", "Adaptive"), ("off", "Off (always native)")]),
+    },
     Opt { key: "detail", cat: "Performance", label: "Shading detail", desc: "Medium drops sky reflections and extra lighting work; Low also drops material maps, the light grid, local lights and multisample anti-aliasing (as Studio's lower quality levels do), keeping sun, shadow and ambient.", env: "RUSTUDIO_PERF_DETAIL", kind: OptKind::Choice(&[("high", "High"), ("medium", "Medium"), ("low", "Low")]) },
     Opt { key: "ssao", cat: "Performance", label: "Ambient occlusion", desc: "Darkens creases and corners. Off skips the screen-space pass.", env: "RUSTUDIO_PERF_SSAO", kind: OptKind::Choice(&[("on", "On"), ("off", "Off")]) },
     Opt { key: "shadows", cat: "Performance", label: "Shadow quality", desc: "Reduced draws smaller sun shadow tiles. Off also disables local light shadows.", env: "RUSTUDIO_PERF_SHADOWS", kind: OptKind::Choice(&[("full", "Full"), ("reduced", "Reduced"), ("off", "Off")]) },
@@ -1176,6 +1184,10 @@ fn choice_default(key: &str) -> Option<&'static str> {
 fn choice_default_for(key: &str, _weak: bool, android: bool) -> Option<&'static str> {
     match key {
         "quality" => Some("custom"),
+        // Phones are pixel-bound: the same place runs 120 fps with the panels
+        // docked and 50 with them minimized (Adreno 619, measured). Desktops
+        // keep native unless asked, so nothing changes for them by default.
+        "adaptive_res" => Some(if android { "on" } else { "off" }),
         "present" => Some(if android { "novsync" } else { "mailbox" }),
         "virtual_mouse_sensitivity" => Some("1.0x"),
         "virtual_mouse_scroll_speed" => Some("1.0x"),
@@ -1266,6 +1278,13 @@ pub fn render_resolution_scale() -> f32 {
 
 pub fn set_render_resolution_scale(scale_id: &str) {
     set_choice("resolution", scale_id, "100");
+}
+
+/// Whether the 3D render target may be trimmed to hold the frame-rate target
+/// (`quality::AdaptiveScale`). On by default on Android, off on desktop; the
+/// *3D resolution* setting above stays the ceiling either way.
+pub fn adaptive_resolution() -> bool {
+    performance_value("adaptive_res") != "off"
 }
 
 pub fn quality_preset() -> &'static str {
@@ -2004,9 +2023,15 @@ mod tests {
                 choice_default_for("present", weak, android),
                 Some(if android { "novsync" } else { "mailbox" })
             );
+            // Adaptive 3D resolution is a phone measure: pixel-bound hardware
+            // gets it, desktops keep native unless they ask for it.
+            assert_eq!(
+                choice_default_for("adaptive_res", weak, android),
+                Some(if android { "on" } else { "off" })
+            );
         }
         // Every default is one of its row's choices.
-        for key in ["quality", "resolution", "view_distance", "aa", "texture_quality", "present"] {
+        for key in ["quality", "resolution", "view_distance", "aa", "texture_quality", "present", "adaptive_res"] {
             let OptKind::Choice(items) = opt(key).kind else { panic!("{key} is a choice") };
             for (weak, android) in [(false, false), (true, false), (false, true), (true, true)] {
                 if let Some(d) = choice_default_for(key, weak, android) {
@@ -2014,6 +2039,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The adaptive-resolution row exists, is a two-way choice, and only an
+    /// explicit "off" disables it (so an unset or legacy value keeps the
+    /// platform default rather than silently turning the governor off).
+    #[test]
+    fn adaptive_resolution_row_is_a_two_way_choice() {
+        let OptKind::Choice(items) = opt("adaptive_res").kind else { panic!("adaptive_res is a choice") };
+        let ids: Vec<&str> = items.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec!["on", "off"]);
+        assert_eq!(opt("adaptive_res").env, "RUSTUDIO_PERF_ADAPTIVE_RES");
+        assert_eq!(opt("adaptive_res").cat, "Performance");
     }
 
     #[test]

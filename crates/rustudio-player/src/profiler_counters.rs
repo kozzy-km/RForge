@@ -82,6 +82,15 @@ pub fn sample(game: &Game) {
     counter("textures decoding", Cat::Assets, decoding as f64);
     counter("textures loaded", Cat::Assets, textures as f64);
     counter("meshes loaded", Cat::Assets, game.meshes.count() as f64);
+    // G2: the adaptive resolution governor's multiplier. 1.0 means the viewport
+    // is at the user's own setting; below it, the governor is holding the frame
+    // rate by trimming pixels. Read it next to `render items` / `vp_render`.
+    counter("3D adaptive scale", Cat::Render, game.adaptive_scale.factor() as f64);
+    counter(
+        "3D target pixels",
+        Cat::Render,
+        (game.last_render_target[0] as f64) * (game.last_render_target[1] as f64),
+    );
     if let Some(r) = game.renderer.as_ref() {
         let st = &r.stats;
         counter("render items", Cat::Render, st.items as f64);

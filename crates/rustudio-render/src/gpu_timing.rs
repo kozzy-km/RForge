@@ -29,13 +29,27 @@ fn benchmark_enabled() -> bool {
 }
 
 static AUTOMATIC: AtomicBool = AtomicBool::new(false);
+/// The adaptive resolution governor (G2) needs the scene span too, and it runs
+/// on the *Custom* quality preset where `AUTOMATIC` is off — that is exactly
+/// where the phone measurements were taken. Sticky for the same reason as
+/// `AUTOMATIC`: the setting can be switched on after startup, and `features`
+/// already keeps TIMESTAMP_QUERY available for it.
+static SCENE_WANTED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn set_automatic(enabled: bool) {
     AUTOMATIC.store(enabled, Ordering::Relaxed);
 }
 
+/// Ask for the scene's GPU span without a quality profile or a profiler run.
+pub fn set_scene_wanted(enabled: bool) {
+    SCENE_WANTED.store(enabled, Ordering::Relaxed);
+}
+
 fn on() -> bool {
-    benchmark_enabled() || AUTOMATIC.load(Ordering::Relaxed) || rustudio_core::profiler::gpu_wanted()
+    benchmark_enabled()
+        || AUTOMATIC.load(Ordering::Relaxed)
+        || SCENE_WANTED.load(Ordering::Relaxed)
+        || rustudio_core::profiler::gpu_wanted()
 }
 
 /// Every labelled span is timed (the bench or the profiler wants them), not

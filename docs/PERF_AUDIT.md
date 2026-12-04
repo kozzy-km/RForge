@@ -337,15 +337,139 @@ Ninguna optimización de A/B/C/D entra sin:
 
 ---
 
+## 4. G — coste por píxel: por qué el visor maximizado baja a 50 fps
+
+### La medición del usuario (Moto G85 5G, Adreno 619, Android)
+
+Mismo lugar vacío (Baseplate), misma cámara, misma sesión, preset *Custom*:
+
+| Paneles | Visor (px físicos aprox.) | Píxeles | FPS | ms/frame |
+|---|---|---|---|---|
+| Explorer + Properties acoplados | 415 × 459 | ~0,19 M | **120** | 8,3 |
+| Paneles minimizados | 1490 × 459 | ~0,68 M | **50** | 20,0 |
+
+(El tamaño lógico del visor se multiplica por la densidad del teléfono; lo que
+importa es la **proporción**: ×3,6 píxeles → ×2,4 tiempo de frame.)
+
+Ajuste lineal de esos dos puntos: **~3,8 ms fijos + ~10,5 ms por Mpx**. Es
+decir: el coste dominante es **por píxel**, no por frame ni por instancia.
+
+Consecuencias inmediatas:
+
+- **A1–A5 no pueden explicar esto.** Son trabajo por frame (CPU); si el coste
+  fuera por frame, minimizar paneles no cambiaría nada.
+- Para 60 fps (16,67 ms) el presupuesto es ~1,23 Mpx frente a los ~1,54 Mpx del
+  visor maximizado ⇒ hace falta una reducción de **~9 % lineal**, no de la
+  mitad. Es un recorte leve, no un visor borroso.
+
+### Las tres causas concretas en el código
+
+1. **`game_view.rs`: el techo de píxeles de Android solo se aplica en Play.**
+   La rama era `else if cfg!(android) && self.is_playing() && scale >= 0.999`
+   (tope `MOBILE_PLAY_MAX_PX = 1_250_000`, clamp 0,55–1). El otro techo,
+   `is_powervr` (600 000 px), nunca dispara en Adreno. Resultado: **en Edición,
+   sobre Adreno, el visor renderiza a resolución nativa completa sin techo**.
+2. **`quality.rs`: `Automatic` apunta a 34 ms (~29 fps) hasta el nivel 13.**
+   Con 20 ms el perfil automático está *satisfecho* e incluso puede subir de
+   nivel. Nada en el sistema defendía los 60 fps. Y el usuario estaba en
+   *Custom*, donde `quality_profile()` devuelve `None` ⇒ el perfil ni corría.
+3. **`postfx.rs`: el coste de los post-efectos crece con la resolución.**
+   `post_fx_scale = sqrt(px / 2_073_600)` alimenta `studio_sun_rays_taps`
+   (hasta 12 taps radiales) y `studio_blur_params` (hasta 7 pares de taps).
+   El lugar del usuario tiene Bloom + DoF + SunRays + Atmosphere.
+
+### G2 aplicado — gobernador adaptativo de resolución
+
+`rustudio_render::quality::AdaptiveScale`: una máquina de estados pura, con la
+misma forma que `Automatic` pero cambiando **píxeles** en vez de **detalle**.
+
+| Parámetro | Valor | Por qué |
+|---|---|---|
+| Objetivo | 16,67 ms (60 fps) | el criterio del usuario |
+| Banda muerta | 13,0 – 17,3 ms | dentro de ella no se toca nada |
+| Paso abajo | ×0,92 lineal (−15 % px) | ~1 s de 50 fps ⇒ recupera 60 |
+| Paso arriba | ×1,04 lineal (+8 % px) | subir es la dirección arriesgada |
+| Evidencia abajo | 20 frames (~0,33 s) | reaccionar rápido a una caída |
+| Evidencia arriba | 150 frames (~2,5 s) | devolver píxeles solo con margen sostenido |
+| Asentamiento | 45 frames tras cambio/resize | `ensure_target` realoca texturas |
+| Suelo | 0,5 lineal (¼ de los píxeles) | más abajo manda el perfil de detalle |
+
+Lo que **no** hace, y está cubierto por tests:
+
+- Nunca supera el ajuste *3D resolution* del usuario: ese es el techo, esto es
+  un multiplicador por debajo.
+- Solo escala el target 3D. Texto, ribbon y paneles siguen a resolución nativa.
+- Solo actúa si el frame es **render-bound** (`render_avg > 0,625 × frame_avg`).
+  Un frame limitado por CPU (Luau, física, un Explorer enorme) no se contesta
+  con menos píxeles: sería emborronar gratis.
+- Un dispositivo que ya mantiene el objetivo a resolución nativa **nunca se
+  mueve de 1,0**. En escritorio el ajuste viene *off* por defecto.
+- Frames de textura cacheada, de tamaño retenido durante una animación, de
+  inactividad y absurdos no son muestras.
+- Un cambio de tamaño del target reinicia la ventana de evidencia: los frames
+  viejos describen otro trabajo.
+- Un `view_render_size` explícito está exento: los selftests de iluminación y
+  bloom proyectan sobre esos píxeles exactos y comparan contra Studio.
+- El tamaño retenido durante una animación (`hold_size`) se aplica *después* del
+  multiplicador, así que el gobernador no pelea con el arreglo del PR #11.
+
+**Dos trampas que el gobernador tuvo que rodear** (encontradas leyendo el
+código, no supuestas):
+
+1. **En Edición el repaint es bajo demanda.** `src/app.rs` (`finish_frame`)
+   duerme hasta **300 ms** entre frames cuando no hay nada pendiente. Un
+   intervalo de 300 ms *no* es un visor a 3 fps: es un visor ocioso. Por eso el
+   gobernador exige evidencia de render (`render_avg > 0,625 × frame_avg`) y
+   nunca usa el intervalo solo. Test: `an_idle_edit_viewports_long_gaps_are_not_pressure`.
+2. **En el preset *Custom* no había timing GPU.** `gpu_timing::set_automatic`
+   solo se activaba con `frame.quality.is_some()`, y *Custom* devuelve `None`
+   ⇒ `last_scene_ms()` era siempre `None`, justo en la configuración donde se
+   tomaron las medidas del teléfono. Se añadió `gpu_timing::set_scene_wanted`
+   (2 timestamps por encoder, el mínimo) y `quality_cpu_ms` ahora se mide en
+   todos los presets como respaldo cuando el driver no soporta timestamps.
+   La semántica de `Automatic` no se tocó.
+
+Ajuste nuevo en **Settings → Performance → Adaptive 3D resolution**
+(*Adaptive* / *Off (always native)*), env `RUSTUDIO_PERF_ADAPTIVE_RES`,
+**on por defecto en Android, off en escritorio**. Traducido a los 9 idiomas.
+
+Medición: contadores nuevos `3D adaptive scale` y `3D target pixels`
+(`Cat::Render`), visibles en el reporte del perfilador junto a `render items`.
+`1.0` = el visor está en el ajuste del usuario; por debajo, el gobernador está
+sosteniendo el frame rate.
+
+Tests: **13 nuevos** en `quality.rs` (24 en el módulo), más 2 en
+`rustudio_settings.rs`. CI corre `cargo test -p rustudio-render --lib quality::`
+en cada build, con la guarda de "filtro vacío" para que un módulo renombrado no
+pase en silencio.
+
+### Pendiente dentro de G
+
+- **G1** — medir en el dispositivo con el kit de E1, visor chico vs grande, y
+  separar carril GPU de carril CPU con `--instr`.
+- **G3** — perfil de calidad móvil orientado a 60 fps con histéresis (hoy
+  `TARGET_MS` sigue siendo el de Studio en Windows: 34 ms hasta el nivel 13).
+- **G4** — taps y resolución de post-FX según perfil (los taps de SunRays y del
+  blur crecen con `post_fx_scale` aunque el perfil sea bajo).
+- **G5** — overdraw de grid/baseplate en visores grandes.
+
+---
+
 ## Orden recomendado
 
-1. ~~**Bug de ventanas flotantes** (§1)~~ — **hecho** en esta rama, con tests.
-2. ~~**E1 (medición)**~~ — **hecho** en esta rama (§3).
-3. **A1–A5** — trabajo por frame en edición (alta ganancia, bajo riesgo).
-4. **C1–C2** — UI/egui (ganancia media).
-5. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
-6. **D1–D2** — Luau (verificación).
-7. **F** — 32-bit, fase futura.
+1. ~~**Bug de ventanas flotantes** (§1)~~ — **hecho**, mergeado en el PR #12.
+2. ~~**E1 (medición)**~~ — **hecho**, mergeado en el PR #12 (§3).
+3. ~~**G2 (resolución adaptativa)**~~ — **hecho** en esta rama (§4).
+4. **G3–G5** — perfil móvil a 60 fps, post-FX por perfil, overdraw.
+5. **A1–A5** — trabajo por frame en edición (alta ganancia, bajo riesgo).
+6. **C1–C2** — UI/egui (ganancia media).
+7. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
+8. **D1–D2** — Luau (verificación).
+9. **F** — 32-bit, fase futura.
+
+G va primero porque la medición del usuario muestra que el cuello de botella es
+por píxel: A–D atacan trabajo por frame y por instancia, que no explican la
+caída de 120 a 50 fps al minimizar los paneles.
 
 Cada paso se entrega como PR independiente con sus tests y verificación de CI,
 sin pérdida de calidad de preview, como siempre.
