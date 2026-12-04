@@ -228,12 +228,29 @@ pub fn studio_blur_params(size: [u32; 2], blur_size: f32, post_fx_tier: u8) -> (
 }
 
 /// Studio's SunRays tap counts: `(ray_m, radial_n)`.
-pub fn studio_sun_rays_taps(size: [u32; 2]) -> (u32, u32) {
+///
+/// G4 (docs/PERF_AUDIT.md): this was the one post-FX schedule that ignored the
+/// quality tier — bloom and blur both take it — so a level-8 profile still paid
+/// for up to 12 radial samples per pixel. The tier now caps the count. Tier 3 is
+/// untouched, so the Studio-parity numbers below still hold exactly; the lower
+/// tiers get the same 3 / 6 / 9 / 12 ladder one, two or three rungs down.
+///
+/// Note this composes with the resolution governor rather than duplicating it:
+/// `post_fx_scale` is computed from the *rendered* target, so a viewport the
+/// governor has already trimmed asks for fewer taps on its own.
+pub fn studio_sun_rays_taps(size: [u32; 2], post_fx_tier: u8) -> (u32, u32) {
     let target = post_fx_scale(size) * 12.0;
+    let cap = match post_fx_tier {
+        0 => 3,
+        1 => 6,
+        2 => 9,
+        _ => 12,
+    };
     let radial_n = [3u32, 6, 9, 12]
         .into_iter()
         .find(|&n| (n as f32) >= target)
-        .unwrap_or(12);
+        .unwrap_or(12)
+        .min(cap);
     let ray_m = radial_n.max(6);
     (ray_m, radial_n)
 }
@@ -1383,7 +1400,7 @@ impl PostFx {
             params.sun_rays_intensity,
             params.sun_rays_spread,
         );
-        let (sr_ray_m, sr_radial_n) = studio_sun_rays_taps(size);
+        let (sr_ray_m, sr_radial_n) = studio_sun_rays_taps(size, params.post_fx_tier);
 
         let bypass = params.raw_debug || params.terrain_capture_id;
         let allow_expensive_fx = !self.is_powervr || self.powervr_full_postfx;
@@ -2277,4 +2294,45 @@ mod tests {
         assert_eq!(studio_near_dof_div(804, 0.36), 4);
         assert_eq!(studio_near_dof_div(804, 0.5), 4);
     }
+
+    /// G4: SunRays was the one schedule that ignored the quality tier. Tier 3
+    /// must still reproduce Studio's numbers exactly; the lower tiers get the
+    /// same ladder capped, and the cap composes with the resolution governor
+    /// (which lowers `post_fx_scale` on its own).
+    #[test]
+    fn sun_rays_taps_respect_the_quality_tier_without_changing_tier_three() {
+        // 4K asks for the full 12 radial samples at every tier.
+        let size = [3840, 2160];
+        assert_eq!(studio_sun_rays_taps(size, 3), (12, 12));
+        assert_eq!(studio_sun_rays_taps(size, 2), (9, 9));
+        assert_eq!(studio_sun_rays_taps(size, 1), (6, 6));
+        assert_eq!(studio_sun_rays_taps(size, 0), (6, 3));
+
+        // 1080p is Studio's reference point: scale 1.0 -> 12 taps at tier 3.
+        assert_eq!(studio_sun_rays_taps([1920, 1080], 3), (12, 12));
+        assert_eq!(studio_sun_rays_taps([1920, 1080], 1), (6, 6));
+
+        // A small target already asks for fewer taps than the cap, so the tier
+        // changes nothing there: the governor and the tier do not double-charge.
+        let small = [640, 360];
+        let (_, n3) = studio_sun_rays_taps(small, 3);
+        let (_, n0) = studio_sun_rays_taps(small, 0);
+        assert!(n3 <= 6, "a 640x360 target never asked for 12 taps");
+        assert_eq!(n3, n0);
+
+        // ray_m never drops below 6, whatever the cap does to radial_n.
+        for tier in 0..=3u8 {
+            let (ray_m, radial_n) = studio_sun_rays_taps(size, tier);
+            assert!(ray_m >= 6, "tier {tier}: ray_m {ray_m}");
+            assert!(radial_n >= 3 && radial_n <= 12);
+            assert!(ray_m >= radial_n);
+        }
+        // Monotone in the tier: a higher tier never buys fewer samples.
+        for w in 1..=4 {
+            let size = [1280 * w, 720 * w];
+            let counts: Vec<u32> = (0..=3u8).map(|t| studio_sun_rays_taps(size, t).1).collect();
+            assert!(counts.windows(2).all(|p| p[0] <= p[1]), "{size:?}: {counts:?}");
+        }
+    }
+
 }

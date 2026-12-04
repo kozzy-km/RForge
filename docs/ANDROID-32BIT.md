@@ -15,6 +15,44 @@ long-term risk is address space, not compilation.
 
 ---
 
+## 0. Which devices this actually leaves out (asked before deciding)
+
+The question was whether 32-bit support is worth doing at all. What the ecosystem
+looks like now:
+
+- **Modern hardware cannot run 32-bit code at all.** ARMv9 cores dropped AArch32
+  at EL0, so from Android 14 onwards many current devices have no 32-bit path —
+  an app without a 64-bit build simply fails to install there. 64-bit is not
+  optional, and we already have it.
+  ([Uptodown, Apr 2026](https://support.uptodown.com/hc/en-us/articles/45222668378125-How-to-run-legacy-32-bit-Android-apps-and-games-on-modern-devices))
+- **Google Play stopped serving 32-bit-only apps to 64-bit devices in August 2021**,
+  after requiring a 64-bit build alongside 32-bit from August 2019. That does not
+  bind us — we sideload from GitHub Releases — but it is why the remaining
+  32-bit population is small and shrinking.
+  ([background](https://medium.com/@iam_azhar/the-android-32-bit-to-64-bit-transition-of-2019-the-migration-that-broke-half-the-play-store-f94e82fc1014))
+- **Who is left:** truly 32-bit-only phones (roughly pre-2016), and — the larger
+  group — **64-bit phones running a 32-bit userspace, typically entry-level
+  Android Go devices on Android 8 to 12**. That is exactly our `min_sdk_version: 26`
+  window, so they are in range on paper.
+  ([a real-world instance of this exact decision](https://github.com/IITA-AKILIMO/akilimo-mobile/issues/598))
+
+So the honest answer: **the devices left out are low-end Android Go phones and
+pre-2016 hardware** — the same devices that would hit the address-space ceiling in
+section 4 and run the GLES path in section 3. Adding the ABI would let them
+*install*; whether they can *run* a medium place is the open question, and it is a
+memory-budget project rather than a build flag.
+
+Two things follow for the plan:
+
+1. Optimisation comes first, exactly as asked. The per-pixel work (G) and the
+   per-frame work (A–D) lower the floor for every device including these, and a
+   reduced budget is a prerequisite for a 32-bit build being useful at all.
+2. When we do it, **option B** below (a separate, clearly-labelled
+   `armeabi-v7a` APK) is still the recommendation — now for a second reason: the
+   release APK is single-ABI arm64 and honestly named, and folding a 32-bit
+   library into it would recreate the "universal" file whose name promised more
+   than it delivered.
+
 ## 1. Which targets we would actually use
 
 | ABI | Rust target | Notes |
@@ -158,12 +196,16 @@ preset. That is a product decision, not just a port.
   assume 64 bits. The `AtomicU64` question is answered above (fine on armv7).
 - Google Play's 64-bit requirement does not apply to us: we distribute sideloaded
   APKs from GitHub Releases.
+- **The release APK is now single-ABI arm64** (`rforge-v<version>-arm64-release.apk`).
+  The repack walks one input APK, and the verifier asserts `lib/arm64-v8a/` is the
+  only ABI folder — so option C would have to relax that assertion deliberately,
+  which is the point of having it.
 
 Things that would still need touching:
 
-- The APK verifier step asserts only `arm64-v8a` and `x86_64` are present; it would
+- The APK verifier step asserts `arm64-v8a` is the *only* ABI present; it would
   need to accept/require the new ABI.
-- The Discord bundling loop is hardcoded to `("arm64-v8a", "x86_64")`.
+- The Discord bundling loop is now `("arm64-v8a",)`.
 - Page alignment: the 16 KB alignment requirement is a 64-bit concern; 32-bit libs
   stay at 4 KB. The zipalign/apksigner step would need per-ABI handling.
 - APK size grows by roughly one more copy of `librustudio_android.so`.
@@ -197,9 +239,9 @@ fundamental one.
 
 | Option | What it costs | What you get |
 |---|---|---|
-| **A. Do nothing** | 0 | Keeps one universal 64-bit APK. 32-bit devices stay unsupported. |
+| **A. Do nothing** | 0 | Keeps the single arm64 APK. 32-bit devices stay unsupported. |
 | **B. Separate 32-bit APK** | Medium. One extra CI job, direct cargo build, own memory budget, no Discord. | 64-bit APK unchanged and lean; older devices get a clearly-labelled build. |
-| **C. Add the ABI to the universal APK** | Medium-high. Same work as B, plus a bigger download for everyone and more per-ABI packaging care. | One file that installs anywhere. |
+| **C. Add the ABI to the release APK** | Medium-high. Same work as B, plus a bigger download for every phone, more per-ABI packaging care, and relaxing the single-ABI assertion. | One file that installs anywhere — and a name that has to be honest about it this time. |
 
 My recommendation, if we decide to do this: **option B**, a separate
 `rforge-v<version>-armeabi-v7a-release.apk`, built by bypassing `xbuild` for that

@@ -88,16 +88,23 @@ Upstream already did the hard part. RForge is about the everyday stuff.
 
 ## Get RForge
 
-Every push builds a universal APK (**arm64-v8a + x86_64**) in
-[CI](.github/workflows/android-apk.yml). Tagged `v*` builds publish it to the
-[Releases page](https://github.com/kozzy-km/RForge/releases), which is also what the
-in-app updater reads.
+Every push builds one signed APK for **arm64-v8a** — the ABI every 64-bit Android
+phone and tablet uses — in [CI](.github/workflows/android-apk.yml). Tagged `v*`
+builds publish it to the [Releases page](https://github.com/kozzy-km/RForge/releases),
+which is also what the in-app updater reads.
 
-1. Download `rforge-v<version>-universal-release.apk` from Releases.
+1. Download `rforge-v<version>-arm64-release.apk` from Releases.
 2. Open it on your device to install, or run `adb install <apk>`.
 
-Right now the APK is 64-bit only. Running on 32-bit Android devices is being looked
-into, and [docs/ANDROID-32BIT.md](docs/ANDROID-32BIT.md) has the findings so far.
+The file name says which ABI it carries. It used to be called "universal" while
+holding arm64-v8a + x86_64 and no 32-bit ARM, which promised more than it delivered;
+the x86_64 half only served emulators and Intel Chromebooks and roughly doubled the
+download. CI still builds an x86_64 APK as a separate short-lived `raw-apk-x64`
+artifact for emulator testing — it is not part of the release.
+
+32-bit Android (`armeabi-v7a`) is not supported yet:
+[docs/ANDROID-32BIT.md](docs/ANDROID-32BIT.md) has the feasibility study and which
+devices that leaves out.
 
 ### Build from source
 

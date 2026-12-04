@@ -86,6 +86,7 @@ pub fn sample(game: &Game) {
     // is at the user's own setting; below it, the governor is holding the frame
     // rate by trimming pixels. Read it next to `render items` / `vp_render`.
     counter("3D adaptive scale", Cat::Render, game.adaptive_scale.factor() as f64);
+    counter("3D adaptive floor", Cat::Render, game.adaptive_scale.floor() as f64);
     counter(
         "3D target pixels",
         Cat::Render,

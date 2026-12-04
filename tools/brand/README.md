@@ -21,9 +21,9 @@ python3 tools/brand/check_assets.py     # verify every reference still resolves
 - `rforge-crab.png`, `rforge-monogram.png`, `rforge-wordmark.png`: the marks as
   **white with alpha**, so `src/icons.rs` can tint them to the active theme's
   text colour. One asset therefore works on both the dark and light themes.
-- `rforge-<size>.png` for 16 through 1024, plus `rforge.ico`: the **opaque** app
-  icon on the Creator canvas plate (`#111217`). The OS wants a real square icon,
-  so these are not tinted.
+- `rforge-<size>.png` for 16 through 1024: the **opaque** app icon on the Creator
+  canvas plate (`#111217`). The OS wants a real square icon, so these are not
+  tinted. RForge ships Android only, so no Windows `.ico` is generated.
 - `rforge.svg`: a real vector trace of the crab (marching squares plus
   Douglas-Peucker), gated on an IoU of at least 0.97 against the raster source so
   a bad trace fails the build instead of shipping.
