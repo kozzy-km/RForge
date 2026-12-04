@@ -2312,13 +2312,19 @@ mod tests {
         assert_eq!(studio_sun_rays_taps([1920, 1080], 3), (12, 12));
         assert_eq!(studio_sun_rays_taps([1920, 1080], 1), (6, 6));
 
-        // A small target already asks for fewer taps than the cap, so the tier
-        // changes nothing there: the governor and the tier do not double-charge.
-        let small = [640, 360];
-        let (_, n3) = studio_sun_rays_taps(small, 3);
-        let (_, n0) = studio_sun_rays_taps(small, 0);
-        assert!(n3 <= 6, "a 640x360 target never asked for 12 taps");
-        assert_eq!(n3, n0);
+        // Where the resolution governor and the tier stop double-charging: a
+        // target small enough that the *request* is already at or below the
+        // lowest cap. 480x270 is exactly scale 0.25 -> 3 taps requested, so
+        // every tier agrees and the tier costs nothing extra.
+        let tiny = [480, 270];
+        for tier in 0..=3u8 {
+            assert_eq!(studio_sun_rays_taps(tiny, tier), (6, 3), "tier {tier}");
+        }
+        // 640x360 is scale 1/3 -> 6 taps requested, so the tier still caps it.
+        // (This is the case a first draft of this test got wrong by assuming
+        // "small" meant "already at the lowest cap".)
+        assert_eq!(studio_sun_rays_taps([640, 360], 3), (6, 6));
+        assert_eq!(studio_sun_rays_taps([640, 360], 0), (6, 3));
 
         // ray_m never drops below 6, whatever the cap does to radial_n.
         for tier in 0..=3u8 {
