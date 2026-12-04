@@ -806,6 +806,16 @@ impl RustudioApp {
             // (plugin widgets' restore state beside layout.json)
             crate::plugin_host::widgets_ui::set_persist_dir(Some(rustudio_core::paths::config().join("rustudio")));
         }
+        // Decided before the struct literal below moves `ed`.
+        #[cfg(target_os = "android")]
+        let splash = {
+            // Same gate as the wizard: a plain interactive launch only.
+            if !ed.harness.run.no_ui && ed.harness.plain() {
+                crate::splash::Splash::new(!rustudio_core::rustudio_settings::welcome_done())
+            } else {
+                crate::splash::Splash::hidden()
+            }
+        };
         strip_disabled_native_tabs(&mut dock, &mut panels, ed.builtin_tools);
         if let Some(rs) = ed.game.render_state.as_ref() {
             let adapter_info = rs.adapter.get_info();
@@ -893,14 +903,7 @@ impl RustudioApp {
             #[cfg(target_os = "android")]
             bootstrapper: crate::android::bootstrapper::Bootstrapper::new(),
             #[cfg(target_os = "android")]
-            splash: {
-                // Same gate as the wizard: a plain interactive launch only.
-                if !ed.harness.run.no_ui && ed.harness.plain() {
-                    crate::splash::Splash::new(!rustudio_core::rustudio_settings::welcome_done())
-                } else {
-                    crate::splash::Splash::hidden()
-                }
-            },
+            splash,
             #[cfg(target_os = "android")]
             keyboard: Default::default(),
             #[cfg(target_os = "android")]

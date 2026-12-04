@@ -523,8 +523,10 @@ impl Editor {
                             cache.meta_len = meta_len;
                             cache.api_ready = api_ready;
                             cache.initialized = true;
-                            cache.prev.clear();
-                            cache.prev.extend_from_slice(&cache.entries);
+                            // Two statements: `cache` is a RefMut, so its fields
+                            // cannot be borrowed separately in one expression.
+                            let prev = cache.entries.clone();
+                            cache.prev = prev;
                             cache.entries.clear();
                             let cat_of = |c: &str| -> &'static str {
                                 meta.get(c)
