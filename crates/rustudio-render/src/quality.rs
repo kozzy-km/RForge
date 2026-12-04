@@ -289,6 +289,183 @@ impl Automatic {
     }
 }
 
+// ------------------------------------------------------- adaptive 3D resolution (G2)
+
+/// The frame rate the resolution governor aims at: 60 fps, the person's target.
+const RES_TARGET_MS: f32 = 1000.0 / 60.0;
+/// Above this the 3D target costs too much (a 4 % band over the target).
+const RES_OVER_MS: f32 = RES_TARGET_MS * 1.04;
+/// Below this there is real headroom to hand pixels back (22 % under it). The
+/// gap between the two is the dead band: a frame time inside it changes nothing.
+const RES_UNDER_MS: f32 = RES_TARGET_MS * 0.78;
+/// Linear-scale floor. 0.5 is four times fewer pixels; past that the preview,
+/// not the frame rate, is what suffers, so the governor stops and leaves the
+/// rest to the detail profile above.
+const RES_MIN: f32 = 0.5;
+const RES_MAX: f32 = 1.0;
+/// Multiplicative steps: shrink faster than grow, so a dip is caught quickly
+/// and the climb back cannot oscillate against it.
+const RES_DOWN_STEP: f32 = 0.92;
+const RES_UP_STEP: f32 = 1.04;
+/// Frames ignored after a change or a resize: `ensure_target` reallocates the
+/// scene textures and bind groups, and those first frames measure the
+/// reallocation, not the workload.
+const RES_SETTLE: u16 = 45;
+/// Sustained over-target frames before shrinking (~0.3 s at 60 fps).
+const RES_OVER_FRAMES: u16 = 20;
+/// Sustained frames with headroom before growing back (~2.5 s). Deliberately
+/// much longer than the shrink: giving pixels back is the risky direction.
+const RES_UNDER_FRAMES: u16 = 150;
+/// Below this many pixels there is nothing worth reclaiming.
+const RES_MIN_PX: u32 = 200_000;
+
+/// Trades **pixels** for frame time, where `Automatic` above trades **detail**.
+///
+/// ## Why a second governor
+///
+/// `Automatic` follows Studio's Windows profile, whose target is 34 ms (about
+/// 29 fps) through level 13. On a phone that is not the goal, and it is not the
+/// knob that matters: minimizing the panels does not change the scene, it
+/// changes the pixel count. Measured on an Adreno 619 (Moto G85 5G), the same
+/// empty place ran **120 fps at ~0.43 Mpx** with Explorer and Properties docked
+/// and **50 fps at ~1.54 Mpx** with them minimized — 3.6x the pixels for 2.4x
+/// the frame time. A linear fit of those two points is ~3.8 ms fixed plus
+/// ~10.5 ms per Mpx, which puts 60 fps at ~1.23 Mpx: a **9 % linear** reduction,
+/// not a blurry one.
+///
+/// ## What it will not do
+///
+/// - It never exceeds the user's own *3D resolution* setting: that is a ceiling,
+///   this is a multiplier under it.
+/// - It only scales the 3D target. egui text, the ribbon and every panel stay at
+///   the display's native resolution.
+/// - It only acts on a **render-bound** frame. A CPU-bound one (Luau, physics, a
+///   huge Explorer) would just get blurrier for nothing.
+/// - A device that already holds the target at native resolution never moves off
+///   1.0, so nothing is taken away from hardware that does not need it.
+/// - Idle gaps, cached-texture frames and the frames right after a resize are
+///   not samples: an edit viewport that slept until input arrived is not under
+///   pressure.
+pub struct AdaptiveScale {
+    enabled: bool,
+    factor: f32,
+    times: History,
+    render_times: History,
+    settle: u16,
+    over: u16,
+    under: u16,
+    /// Pixel count of the target the samples describe.
+    px: u32,
+}
+
+impl Default for AdaptiveScale {
+    fn default() -> Self {
+        Self::new(rustudio_core::rustudio_settings::adaptive_resolution())
+    }
+}
+
+impl AdaptiveScale {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            factor: RES_MAX,
+            times: History::default(),
+            render_times: History::default(),
+            settle: 0,
+            over: 0,
+            under: 0,
+            px: 0,
+        }
+    }
+
+    /// The multiplier to apply to the 3D render scale (`RES_MIN..=1.0`).
+    pub fn factor(&self) -> f32 {
+        self.factor
+    }
+
+    /// Whether the governor is on. The caller uses it to ask for the scene's GPU
+    /// span, which is the evidence that a slow frame is render-bound.
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// The user's setting changed. Turning it off hands every pixel back at once.
+    pub fn set_enabled(&mut self, on: bool) {
+        if self.enabled != on {
+            self.enabled = on;
+            self.factor = RES_MAX;
+            self.px = 0;
+            self.reset_window();
+        }
+    }
+
+    /// Feed one rendered frame.
+    ///
+    /// - `frame_ms`: interval between consecutive rendered frames.
+    /// - `render_ms`: the scene's own CPU/GPU cost, `None` when unknown.
+    /// - `px`: pixels of the target that produced this frame.
+    /// - `representative`: false for a frame that reused a cached scene texture
+    ///   or drew at a held size mid-animation — it did not render the world.
+    pub fn observe(&mut self, frame_ms: f32, render_ms: Option<f32>, px: u32, representative: bool) {
+        if !self.enabled {
+            self.factor = RES_MAX;
+            return;
+        }
+        // A different target size (panels minimized, window resized, or our own
+        // last step took effect) describes a different workload: start over.
+        if px != self.px {
+            self.px = px;
+            self.reset_window();
+            return;
+        }
+        if !representative || !frame_ms.is_finite() || !(0.1..=500.0).contains(&frame_ms) {
+            return;
+        }
+        if self.settle > 0 {
+            self.settle -= 1;
+            return;
+        }
+        self.times.push(frame_ms);
+        self.render_times.push(render_ms.unwrap_or(frame_ms));
+        if self.times.count < HISTORY {
+            return;
+        }
+        let mean = self.times.mean();
+        let render_mean = self.render_times.mean();
+        let render_bound = render_mean > mean * 0.625;
+        if mean > RES_OVER_MS && render_bound {
+            self.under = 0;
+            self.over = self.over.saturating_add(1);
+            if self.over >= RES_OVER_FRAMES && self.factor > RES_MIN && self.px >= RES_MIN_PX {
+                self.step(self.factor * RES_DOWN_STEP);
+            }
+        } else if mean < RES_UNDER_MS {
+            self.over = 0;
+            self.under = self.under.saturating_add(1);
+            if self.under >= RES_UNDER_FRAMES && self.factor < RES_MAX {
+                self.step(self.factor * RES_UP_STEP);
+            }
+        } else {
+            // Inside the dead band: neither direction has evidence.
+            self.over = 0;
+            self.under = 0;
+        }
+    }
+
+    fn step(&mut self, next: f32) {
+        self.factor = next.clamp(RES_MIN, RES_MAX);
+        self.reset_window();
+    }
+
+    fn reset_window(&mut self) {
+        self.times = History::default();
+        self.render_times = History::default();
+        self.over = 0;
+        self.under = 0;
+        self.settle = RES_SETTLE;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,4 +620,204 @@ mod tests {
         }
         assert_eq!(automatic.level, START_LEVEL);
     }
+
+    // ---------------------------------------------- adaptive resolution (G2)
+
+    /// The two measured points from the Moto G85 5G / Adreno 619 screenshots:
+    /// Explorer + Properties docked vs minimized, same empty place.
+    const PX_SMALL: u32 = 430_000;
+    const PX_LARGE: u32 = 1_540_000;
+
+    /// Feed `n` identical frames and return how many it took for the factor to
+    /// move at all (`None` if it never did).
+    fn frames_until_change(g: &mut AdaptiveScale, ms: f32, render: f32, px: u32, n: usize) -> Option<usize> {
+        let start = g.factor();
+        for i in 1..=n {
+            g.observe(ms, Some(render), px, true);
+            if (g.factor() - start).abs() > 1e-6 {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn resolution_bands_are_ordered_and_the_floor_keeps_half_the_scale() {
+        assert!(RES_UNDER_MS < RES_TARGET_MS && RES_TARGET_MS < RES_OVER_MS);
+        assert!(RES_MIN < RES_MAX && RES_MIN >= 0.5);
+        assert!(RES_DOWN_STEP < 1.0 && RES_UP_STEP > 1.0);
+        // Growing back must need more evidence than shrinking.
+        assert!(RES_UNDER_FRAMES > RES_OVER_FRAMES);
+    }
+
+    #[test]
+    fn a_viewport_that_already_holds_sixty_stays_at_native_resolution() {
+        let mut g = AdaptiveScale::new(true);
+        // The small-viewport case: 120 fps. Nothing may be taken away.
+        for _ in 0..2000 {
+            g.observe(8.3, Some(7.0), PX_SMALL, true);
+        }
+        assert_eq!(g.factor(), RES_MAX);
+        // And a device that holds 60 fps at the *large* size keeps native too.
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..2000 {
+            g.observe(16.0, Some(15.0), PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MAX, "16 ms is inside the dead band: no quality loss");
+    }
+
+    #[test]
+    fn the_measured_fifty_fps_viewport_shrinks_and_stops_above_the_floor() {
+        let mut g = AdaptiveScale::new(true);
+        // 20 ms = the 50 fps of the maximized viewport, render-bound.
+        assert!(frames_until_change(&mut g, 20.0, 18.0, PX_LARGE, 400).is_some());
+        assert!(g.factor() < RES_MAX);
+        assert!(g.factor() >= RES_MIN);
+        // One step is a 9 %-ish linear reduction, which the linear fit of the
+        // two measurements puts right at the 60 fps point.
+        assert!(g.factor() > 0.85, "one step should be mild, got {}", g.factor());
+    }
+
+    #[test]
+    fn a_cpu_bound_frame_is_not_answered_with_fewer_pixels() {
+        let mut g = AdaptiveScale::new(true);
+        // 40 ms frame but only 6 ms of scene: Luau or physics is the cost.
+        for _ in 0..2000 {
+            g.observe(40.0, Some(6.0), PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MAX, "blurring the viewport cannot fix a CPU-bound frame");
+    }
+
+    /// The trap this governor had to be written around: in Edit the app sleeps
+    /// up to 300 ms between frames when nothing is pending (src/app.rs
+    /// `finish_frame`), so a long interval alone is not pressure. The scene cost
+    /// is what separates an idle viewport from a struggling one.
+    #[test]
+    fn an_idle_edit_viewports_long_gaps_are_not_pressure() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..3000 {
+            g.observe(300.0, Some(4.0), PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MAX, "3 fps of *idle* is not 3 fps of rendering");
+        // Mixed: mostly idle with a few genuinely slow frames. Still no evidence.
+        let mut g = AdaptiveScale::new(true);
+        for i in 0..3000 {
+            if i % 16 == 0 {
+                g.observe(20.0, Some(18.0), PX_LARGE, true);
+            } else {
+                g.observe(300.0, Some(4.0), PX_LARGE, true);
+            }
+        }
+        assert_eq!(g.factor(), RES_MAX);
+    }
+
+    #[test]
+    fn headroom_hands_the_pixels_back() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            g.observe(20.0, Some(18.0), PX_LARGE, true);
+        }
+        assert!(g.factor() < RES_MAX);
+        // The scene got cheaper (or the panels came back): climb to native.
+        for _ in 0..4000 {
+            g.observe(8.3, Some(7.0), PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MAX);
+    }
+
+    #[test]
+    fn it_never_goes_below_the_floor_however_slow_the_frame() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..4000 {
+            g.observe(100.0, Some(95.0), PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MIN, "past the floor the detail profile is the knob, not pixels");
+    }
+
+    #[test]
+    fn a_resize_restarts_the_evidence_instead_of_reacting_to_the_old_size() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            g.observe(20.0, Some(18.0), PX_LARGE, true);
+        }
+        let shrunk = g.factor();
+        assert!(shrunk < RES_MAX);
+        // The panels came back: a new, much smaller target. The first frames
+        // must not step again on the strength of the old samples.
+        for _ in 0..60 {
+            g.observe(20.0, Some(18.0), PX_SMALL, true);
+        }
+        assert_eq!(g.factor(), shrunk, "a new size needs its own evidence window");
+    }
+
+    #[test]
+    fn cached_texture_idle_and_absurd_frames_are_not_samples() {
+        let mut g = AdaptiveScale::new(true);
+        g.observe(20.0, Some(18.0), PX_LARGE, true); // establishes px
+        for _ in 0..3000 {
+            // A UI-only animation frame reused the scene texture: not pressure.
+            g.observe(90.0, Some(85.0), PX_LARGE, false);
+        }
+        assert_eq!(g.factor(), RES_MAX);
+        for _ in 0..3000 {
+            // An edit viewport that slept until input arrived.
+            g.observe(900.0, Some(850.0), PX_LARGE, true);
+            g.observe(0.0, Some(0.0), PX_LARGE, true);
+            g.observe(f32::NAN, None, PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MAX);
+    }
+
+    #[test]
+    fn the_dead_band_does_not_thrash() {
+        let mut g = AdaptiveScale::new(true);
+        // 14 ms and 17 ms straddle 60 fps but both sit inside the dead band.
+        for i in 0..4000 {
+            let ms = if i % 2 == 0 { 14.0 } else { 17.0 };
+            g.observe(ms, Some(ms - 1.0), PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MAX);
+    }
+
+    #[test]
+    fn shrinking_reacts_faster_than_growing() {
+        let mut down = AdaptiveScale::new(true);
+        let to_shrink = frames_until_change(&mut down, 20.0, 18.0, PX_LARGE, 600)
+            .expect("a sustained 50 fps must shrink");
+        let mut up = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            up.observe(20.0, Some(18.0), PX_LARGE, true);
+        }
+        assert!(up.factor() < RES_MAX);
+        let to_grow = frames_until_change(&mut up, 8.3, 7.0, PX_LARGE, 2000)
+            .expect("sustained headroom must hand pixels back");
+        assert!(to_shrink < to_grow, "shrink {to_shrink} frames, grow {to_grow}");
+    }
+
+    #[test]
+    fn turning_it_off_hands_every_pixel_back_at_once() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            g.observe(20.0, Some(18.0), PX_LARGE, true);
+        }
+        assert!(g.factor() < RES_MAX);
+        g.set_enabled(false);
+        assert_eq!(g.factor(), RES_MAX);
+        for _ in 0..2000 {
+            g.observe(100.0, Some(95.0), PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MAX, "off means native, whatever the frame time");
+        g.set_enabled(true);
+        assert!(frames_until_change(&mut g, 20.0, 18.0, PX_LARGE, 400).is_some());
+    }
+
+    #[test]
+    fn a_tiny_target_is_left_alone() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..2000 {
+            g.observe(30.0, Some(28.0), 120_000, true);
+        }
+        assert_eq!(g.factor(), RES_MAX, "below RES_MIN_PX there is nothing worth reclaiming");
+    }
+
 }

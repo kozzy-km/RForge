@@ -80,6 +80,9 @@ pub struct Game {
     pub render_state: Option<egui_wgpu::RenderState>,
     pub renderer: Option<Renderer>,
     pub(crate) automatic_quality: rustudio_render::quality::Automatic,
+    /// G2 (docs/PERF_AUDIT.md): trims the 3D target's pixels to hold 60 fps when
+    /// a large viewport cannot keep up, and hands them back with headroom.
+    pub(crate) adaptive_scale: rustudio_render::quality::AdaptiveScale,
     pub(crate) quality_frame_at: Option<(std::time::Instant, bool)>,
     pub(crate) quality_cpu_ms: f32,
     /// The document's Highlights, kept from its change journal (viewport.rs).
@@ -220,6 +223,7 @@ impl Game {
             render_state,
             renderer,
             automatic_quality: Default::default(),
+            adaptive_scale: Default::default(),
             quality_frame_at: None,
             quality_cpu_ms: 0.0,
             highlight_index: None,

@@ -2376,18 +2376,51 @@ impl Game {
         started: std::time::Instant,
     ) {
         let playing = self.is_playing();
-        let quality_start = self.quality_profile().map(|_| std::time::Instant::now());
-        if let Some(now) = quality_start {
-            let gpu_ms = rustudio_render::gpu_timing::last_scene_ms();
-            if let Some((last, was_playing)) = self.quality_frame_at.replace((now, playing)) {
-                if playing == was_playing {
-                    let ms = now.duration_since(last).as_secs_f32() * 1_000.0;
-                    let render_ms = gpu_ms.map(|gpu| gpu.max(self.quality_cpu_ms));
-                    self.automatic_quality.observe(if playing { ms.min(500.0) } else { ms }, render_ms);
-                }
+        // A frame that reused the cached scene texture, or drew at a size held
+        // for an animation, did not render the world: it is not a sample of the
+        // viewport's cost (src/motion.rs, and `hold_size` below).
+        let ui_only_frame = ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::new("rforge_ui_anim_current")).unwrap_or(false)
+        }) || ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::new("egui_dock_separator_dragged")).unwrap_or(false)
+        });
+        // The user's setting can change at runtime; pick it up without rebuilding.
+        self.adaptive_scale
+            .set_enabled(rustudio_core::rustudio_settings::adaptive_resolution());
+        // The governor's evidence that a slow frame is render-bound is the
+        // scene's GPU span. Ask for it explicitly: on the Custom preset there is
+        // no quality profile, so nothing else turns those timestamps on.
+        rustudio_render::gpu_timing::set_scene_wanted(self.adaptive_scale.enabled());
+        // The interval between rendered frames, and the scene's own cost within
+        // it. Measured unconditionally: the detail profile below only exists for
+        // a non-Custom quality preset, but the resolution governor has to work
+        // on the default preset too (that is where the phone measurements were
+        // taken). `last_scene_ms` consumes the query result, so it is read once.
+        let now = std::time::Instant::now();
+        let gpu_ms = rustudio_render::gpu_timing::last_scene_ms();
+        let sample = match self.quality_frame_at.replace((now, playing)) {
+            Some((last, was_playing)) if playing == was_playing => {
+                let ms = now.duration_since(last).as_secs_f32() * 1_000.0;
+                Some((
+                    if playing { ms.min(500.0) } else { ms },
+                    gpu_ms.map(|gpu| gpu.max(self.quality_cpu_ms)),
+                ))
             }
-        } else {
-            self.quality_frame_at = None;
+            _ => None,
+        };
+        if let Some((ms, render_ms)) = sample {
+            if self.quality_profile().is_some() {
+                self.automatic_quality.observe(ms, render_ms);
+            }
+            // G2: the frame just measured was drawn at the *previous* target, so
+            // that is the pixel count these numbers describe.
+            let px = self.last_render_target[0].saturating_mul(self.last_render_target[1]);
+            // `quality_cpu_ms` still holds the previous frame's scene cost, which
+            // is the frame these numbers describe. It is the fallback when the
+            // driver has no timestamp queries: without any render evidence the
+            // governor would read an idle 300 ms gap as a 3 fps viewport.
+            let scene_ms = render_ms.unwrap_or(self.quality_cpu_ms);
+            self.adaptive_scale.observe(ms, Some(scene_ms), px, !ui_only_frame);
         }
         let quality = self.quality_profile();
         // WireframeHandleAdornments (domains/world_misc.rs).
@@ -2425,6 +2458,16 @@ impl Game {
             if px > MOBILE_PLAY_MAX_PX {
                 scale = (MOBILE_PLAY_MAX_PX / px).sqrt().clamp(0.55, 1.0);
             }
+        }
+        // G2 (docs/PERF_AUDIT.md): the adaptive governor's multiplier sits under
+        // every cap above and under the user's own 3D-resolution setting, which
+        // stays the ceiling. It is 1.0 on any device that already holds the
+        // frame-rate target, so nothing is taken away from hardware that does
+        // not need it, and the 2D UI and text are untouched either way.
+        // An explicit `view_render_size` is exempt: the lighting/bloom selftests
+        // project onto exactly those pixels and compare against Studio.
+        if self.view_render_size.is_none() {
+            scale *= self.adaptive_scale.factor();
         }
         size = size.map(|n| (n as f32 * scale).round().max(1.0) as u32);
         let sep_dragged = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("egui_dock_separator_dragged")).unwrap_or(false));
@@ -2515,9 +2558,12 @@ impl Game {
         if cached_drag_tex.is_none() && tex.is_some() {
             self.ui_anim_sig = Some(scene_sig);
         }
-        if let Some(start) = quality_start {
-            self.quality_cpu_ms = start.elapsed().as_secs_f32() * 1_000.0;
-        }
+        // The scene's own CPU cost, measured on every preset: the resolution
+        // governor needs it to tell a render-bound frame from an idle one. In
+        // Edit the app sleeps up to 300 ms between frames when nothing is
+        // pending (src/app.rs `finish_frame`), and that long interval with a
+        // short scene must not read as pressure.
+        self.quality_cpu_ms = now.elapsed().as_secs_f32() * 1_000.0;
         // The 3D view behind the GUI (UIBlur samples it).
         rustudio_engine::gui::share().scene = tex.map(|id| (id, rect));
         match tex {
