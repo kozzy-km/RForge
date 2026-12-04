@@ -27,7 +27,6 @@ const EPS: f32 = 0.35;
 #[derive(Clone, Copy)]
 struct Size {
     shown: f32,
-    target: f32,
     at: Instant,
 }
 
@@ -61,9 +60,8 @@ pub fn report_height(ctx: &Context, key: impl egui::AsId, natural: f32) {
     let now = Instant::now();
     let settling = SIZES.with(|s| {
         let mut map = s.borrow_mut();
-        let entry = map.entry(id).or_insert(Size { shown: natural, target: natural, at: now });
+        let entry = map.entry(id).or_insert(Size { shown: natural, at: now });
         entry.at = now;
-        entry.target = natural;
         if !anim {
             entry.shown = natural;
             return false;

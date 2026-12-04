@@ -114,10 +114,17 @@ pub fn tick(ctx: &Context) {
     let animating = STATE.with(|s| {
         let mut state = s.borrow_mut();
         // A layer that had shapes last frame and has none now has closed.
-        for (layer, shapes) in &state.seen {
-            if !now.contains_key(layer) && !is_handled(&state.handled, layer) {
-                state.ghosts.push(Ghost { shapes: shapes.clone(), at: Instant::now() });
-            }
+        // Collect first: `seen` is borrowed while iterating, so the ghosts
+        // cannot be pushed to until that borrow ends.
+        let closed: Vec<Vec<ClippedShape>> = state
+            .seen
+            .iter()
+            .filter(|(layer, _)| !now.contains_key(layer) && !is_handled(&state.handled, layer))
+            .map(|(_, shapes)| shapes.clone())
+            .collect();
+        let at = Instant::now();
+        for shapes in closed {
+            state.ghosts.push(Ghost { shapes, at });
         }
         state.seen = now;
         state.handled.retain(|_, at| at.elapsed().as_secs_f32() < 1.0);
@@ -250,7 +257,7 @@ mod tests {
         // shape the UI produces.
         let c = Context::default();
         c.begin_pass(egui::RawInput::default());
-        let galley = c.fonts(|f| f.layout_no_wrap("File".into(), egui::FontId::proportional(13.0), Color32::WHITE));
+        let galley = c.fonts_mut(|f| f.layout_no_wrap("File".into(), egui::FontId::proportional(13.0), Color32::WHITE));
         let mut shape = Shape::Text(TextShape::new(Pos2::ZERO, galley, Color32::WHITE));
         fade_shape(&mut shape, 0.25);
         fade_shape(&mut shape, 0.5);

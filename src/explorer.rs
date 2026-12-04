@@ -693,8 +693,8 @@ impl Editor {
             gone.truncate(24);
             for (r, rect, depth) in gone {
                 let inst = self.game.doc.dom.get_by_ref(r);
-                let name = inst.map(|i| i.name.clone()).unwrap_or_default();
-                let class = inst.map(|i| i.class.clone()).unwrap_or_default();
+                let name = inst.map(|i| i.name.to_string()).unwrap_or_default();
+                let class = inst.map(|i| i.class.to_string()).unwrap_or_default();
                 self.explorer.fx_ghosts.push(RowGhost { rect, name, class, depth, at: Instant::now() });
             }
         }
