@@ -216,6 +216,14 @@ jobs:
           # E1: the editor chrome's profiler counters, and every new scope's
           # category (a UI scope filed elsewhere splits the timeline's UI total).
           cargo test --locked --lib ui_profile:: 2>&1 | tee /tmp/ui-profile.log
+          # `cargo test FILTER` exits 0 when the filter matches nothing, so a
+          # renamed module would silently stop guarding anything. Fail instead.
+          for log in /tmp/panel-fx.log /tmp/panel-liveness.log /tmp/ui-profile.log /tmp/mobile-windows-motion.log; do
+            if grep -q "test result: ok. 0 passed" "$log"; then
+              echo "::error::$log matched no tests: the filter is stale"
+              exit 1
+            fi
+          done
       # The top-row cluster's width plan is pure arithmetic, so the "nothing
       # overlaps at any scale" rule is tested rather than eyeballed on a device.
       - name: Top cluster and theme choice unit tests
