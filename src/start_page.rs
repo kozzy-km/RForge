@@ -862,7 +862,7 @@ impl Editor {
                     self.ui.recent.retain(|r| *r != p);
                     crate::studio_ui::save_recent(&self.ui);
                 }
-                Do::Account => self.game.account.open = true,
+                Do::Account => self.game.account.open = !self.game.account.open,
                 Do::Settings => self.ui.studio_settings.open_at("rustudio", false),
                 Do::Copy(s) => ctx.copy_text(s),
                 Do::ShareFile(p) => {

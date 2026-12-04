@@ -292,6 +292,7 @@ impl Welcome {
                         let mut rail_ui = ui.new_child(
                             egui::UiBuilder::new().max_rect(rail_r).layout(egui::Layout::top_down(egui::Align::Min)),
                         );
+                        rail_ui.set_clip_rect(rail_r);
                         step_rail(&mut rail_ui, self.page, self.progress, &pal);
                     }
 
@@ -762,7 +763,9 @@ fn note(ui: &mut egui::Ui, text: &str, pal: &ThemePalette) {
 fn step_rail(ui: &mut egui::Ui, page: usize, progress: f32, pal: &ThemePalette) {
     let labels = step_labels();
     let w = ui.available_width();
-    let row_h = 46.0;
+    // Four rows at 46 points would overflow a landscape phone's body, so the
+    // rail compresses to the height it actually has.
+    let row_h = ((ui.available_height() - 30.0) / STEPS as f32).clamp(26.0, 46.0);
     let total = row_h * STEPS as f32;
     let (r, _) = ui.allocate_exact_size(Vec2::new(w, total + 26.0), Sense::hover());
     let p = ui.painter().clone();
@@ -781,7 +784,8 @@ fn step_rail(ui: &mut egui::Ui, page: usize, progress: f32, pal: &ThemePalette) 
         let cy = top + i as f32 * row_h;
         let on = i == page;
         let done = i < page;
-        let dot = Rect::from_center_size(Pos2::new(cx, cy), Vec2::splat(if on { 26.0 } else { 20.0 }));
+        let side = (row_h * if on { 0.58 } else { 0.46 }).clamp(15.0, 26.0);
+        let dot = Rect::from_center_size(Pos2::new(cx, cy), Vec2::splat(side));
         let fill = if on {
             pal.accent_hero
         } else if done {
@@ -789,10 +793,11 @@ fn step_rail(ui: &mut egui::Ui, page: usize, progress: f32, pal: &ThemePalette) 
         } else {
             pal.panel
         };
-        p.rect_filled(dot, CornerRadius::same(13), fill);
+        let radius = CornerRadius::same((side * 0.5) as u8);
+        p.rect_filled(dot, radius, fill);
         p.rect_stroke(
             dot,
-            CornerRadius::same(13),
+            radius,
             Stroke::new(1.5, if on || done { pal.accent_hero } else { pal.border_strong }),
             egui::StrokeKind::Inside,
         );
