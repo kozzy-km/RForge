@@ -431,12 +431,18 @@ impl Editor {
         let opacity = crate::window_fx::opacity(phase, phase_t);
         let mut chosen: Option<String> = None;
         let mut close = false;
-        let screen = ctx.content_rect().shrink(8.0);
+        // Size from the keyboard-free rect: the search field raises the
+        // keyboard, and sizing against the shrunk content rect collapsed the
+        // list to its minimum and left it there (src/ui_bounds.rs). Position
+        // still prefers the space above the keyboard so the list stays readable.
+        let screen = crate::ui_bounds::window_rect(ctx);
         let popup_w = 240.0_f32.min(screen.width().max(180.0));
         let max_list_h = (screen.height() - 48.0).clamp(120.0, 400.0);
-        let clamped_pos = egui::pos2(
-            pop.at.x.clamp(screen.min.x, (screen.max.x - popup_w - 16.0).max(screen.min.x)),
-            pop.at.y.clamp(screen.min.y, (screen.max.y - (max_list_h + 44.0).min(screen.height())).max(screen.min.y)),
+        let clamped_pos = crate::ui_bounds::place(
+            ctx,
+            pop.at,
+            egui::vec2(popup_w + 16.0, (max_list_h + 44.0).min(screen.height())),
+            8.0,
         );
         // Rises on the way in, sinks a touch on the way out.
         let drift = if live {
@@ -445,9 +451,10 @@ impl Editor {
             4.0 * (1.0 - opacity)
         };
         let anim_pos = egui::pos2(clamped_pos.x, clamped_pos.y + drift);
-        let full_screen = ctx.content_rect();
+        let full_screen = ctx.viewport_rect();
         let backdrop = egui::Area::new(egui::Id::new("insert_object_popup_backdrop"))
             .order(egui::Order::Foreground)
+            .constrain_to(crate::ui_bounds::window_rect(ctx))
             .interactable(live)
             .fixed_pos(full_screen.min)
             .show(ctx, |ui| {
@@ -455,6 +462,7 @@ impl Editor {
             });
         let area = egui::Area::new(egui::Id::new("insert_object_popup"))
             .order(egui::Order::Foreground)
+            .constrain_to(crate::ui_bounds::window_rect(ctx))
             .interactable(live)
             .fixed_pos(anim_pos)
             .show(ctx, |ui| {
@@ -677,6 +685,7 @@ impl Editor {
                     });
                 });
             });
+        crate::exit_fx::handled(area.response.layer_id);
         let can_dismiss = live && pop.opened_frame + 1 < self.game.frame_no;
         let outside = can_dismiss
             && (backdrop.inner.clicked()

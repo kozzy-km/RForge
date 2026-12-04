@@ -55,6 +55,9 @@ pub mod brand_paths;
 pub mod window_fx;
 pub mod list_fx;
 pub mod start_fx;
+pub mod ui_bounds;
+pub mod exit_fx;
+pub mod layout_fx;
 /// The startup intro. Only Android shows it (see `App::frame`), but the module
 /// builds everywhere so its geometry and hand-over tests run in host CI.
 pub mod splash;

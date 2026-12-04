@@ -2865,7 +2865,7 @@ impl Editor {
             return;
         }
         let dir = rustudio_core::paths::config().join("rustudio");
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let win_w = (screen.width() - 32.0).clamp(300.0, 500.0);
         let win_h = (screen.height() - 28.0).clamp(220.0, 420.0);
         let mut open = true;
@@ -2991,7 +2991,7 @@ impl Editor {
             return;
         }
         use rustudio_core::rustudio_settings as rs;
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let win_w = (screen.width() - 32.0).clamp(300.0, 520.0);
         let win_h = (screen.height() - 28.0).clamp(220.0, 460.0);
         let mut open = true;
@@ -4238,7 +4238,7 @@ impl Editor {
             _ => "Opening Play Test…",
         };
         let mut cancel = false;
-        egui::Window::new(title)
+        egui::Window::new(title).constrain_to(crate::ui_bounds::window_rect(ctx))
             .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)
@@ -4322,7 +4322,7 @@ impl Editor {
                 }
                 let mut retry = false;
                 let mut dismiss = false;
-                egui::Window::new("Roblox Studio Assets Unavailable")
+                egui::Window::new("Roblox Studio Assets Unavailable").constrain_to(crate::ui_bounds::window_rect(ctx))
                     .order(egui::Order::Foreground)
                     .collapsible(false)
                     .resizable(false)
@@ -4359,7 +4359,7 @@ impl Editor {
         };
         let mut decided: Option<bool> = None;
         let leave = self.leave_check();
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let modal_w = (screen.width() - 32.0).clamp(300.0, 440.0);
         let max_scroll_h = (screen.height() - 120.0).clamp(100.0, 240.0);
         egui::Modal::new(egui::Id::new("confirm_discard"))
@@ -5678,7 +5678,7 @@ impl RustudioApp {
         let ed = &mut self.ed;
         // A folder with several project files: which one to open.
         if let Some((dir, files)) = ed.project_choice.clone() {
-            let screen = ctx.content_rect();
+            let screen = crate::ui_bounds::window_rect(&ctx);
             let win_w = (screen.width() - 32.0).clamp(300.0, 440.0);
             let win_h = (screen.height() - 28.0).clamp(220.0, 340.0);
             let mut pick = None;
@@ -6028,16 +6028,33 @@ impl RustudioApp {
                     ed.studio_top_row(ui);
                 });
             if !hide_ribbon_for_kb {
-                let toolbar_resp = egui::Panel::top("toolbar")
-                    .frame(
-                        egui::Frame::new()
-                            .fill(theme::current().chrome)
-                            .inner_margin(egui::Margin::symmetric(8, 4)),
-                    )
-                    .show(ui, |ui| {
-                        let _p = rustudio_core::bench::scope("ribbon");
-                        ed.studio_ribbon(ui);
-                    });
+                // The ribbon's height comes from its content, so switching tabs
+                // used to snap the whole header to a new height. Draw it at a
+                // smoothed height that chases what the content measures
+                // (src/layout_fx.rs); the first frame auto-sizes to seed it.
+                const RIBBON_MARGIN_Y: f32 = 8.0;
+                let mut ribbon_panel = egui::Panel::top("toolbar").frame(
+                    egui::Frame::new()
+                        .fill(theme::current().chrome)
+                        .inner_margin(egui::Margin::symmetric(8, 4)),
+                );
+                if let Some(h) = crate::layout_fx::height(&ctx, "studio_ribbon") {
+                    ribbon_panel = ribbon_panel.exact_size(h);
+                }
+                let mut ribbon_content_h = 0.0_f32;
+                let toolbar_resp = ribbon_panel.show(ui, |ui| {
+                    let _p = rustudio_core::bench::scope("ribbon");
+                    // While the height is travelling the content is taller or
+                    // shorter than the panel; keep it inside so it does not
+                    // spill over the viewport for a few frames.
+                    ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
+                    ribbon_content_h = ed.studio_ribbon(ui);
+                });
+                crate::layout_fx::report_height(
+                    &ctx,
+                    "studio_ribbon",
+                    ribbon_content_h + RIBBON_MARGIN_Y,
+                );
                 let tr = toolbar_resp.response.rect;
                 ui.painter().hline(tr.x_range(), tr.max.y, egui::Stroke::new(1.0, theme::current().divider));
                 #[cfg(target_os = "android")]
@@ -6843,6 +6860,11 @@ impl RustudioApp {
             crate::android::clipboard::after_frame(&ctx);
             self.text_menu.end_frame(&ctx);
         }
+        // After every surface has drawn: snapshot the floating layers and fade
+        // out the ones that closed this frame (src/exit_fx.rs). This is what
+        // gives the menus, combo boxes and dialogs the same exit the tool
+        // windows have, without a change at each of their call sites.
+        crate::exit_fx::tick(&ctx);
         self.watchdog.complete();
     }
 

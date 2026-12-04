@@ -1819,7 +1819,7 @@ impl AssetManager {
         let mut open = true;
         let mut commit = false;
         let mut cancelled = false;
-        egui::Window::new(title)
+        egui::Window::new(title).constrain_to(crate::ui_bounds::window_rect(ctx))
             .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)
@@ -1874,11 +1874,11 @@ impl AssetManager {
         let mut start_upload = false;
         let mut local_imports: Vec<(usize, std::path::PathBuf)> = Vec::new();
         let groups = self.groups.as_ref().and_then(|r| r.as_ref().ok()).cloned().unwrap_or_default();
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let modal_w = (screen.width() - 24.0).clamp(320.0, 680.0);
         let modal_h = (screen.height() - 32.0).clamp(280.0, 420.0);
 
-        egui::Window::new("Asset Manager — Bulk Import")
+        egui::Window::new("Asset Manager — Bulk Import").constrain_to(crate::ui_bounds::window_rect(ctx))
             .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(true)
@@ -2050,10 +2050,10 @@ impl AssetManager {
         let mut open = true;
         let mut submit = false;
         let mut cancel = false;
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let modal_w = (screen.width() - 24.0).clamp(280.0, 420.0);
 
-        let mut win = egui::Window::new("New Place")
+        let mut win = egui::Window::new("New Place").constrain_to(crate::ui_bounds::window_rect(ctx))
             .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)
@@ -2137,10 +2137,10 @@ impl AssetManager {
         let mut open = true;
         let mut save = false;
         let mut cancel = false;
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let modal_w = (screen.width() - 24.0).clamp(280.0, 440.0);
 
-        let mut win = egui::Window::new("Edit Place")
+        let mut win = egui::Window::new("Edit Place").constrain_to(crate::ui_bounds::window_rect(ctx))
             .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)

@@ -3844,7 +3844,7 @@ impl Editor {
                 })
         });
 
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let win_w = (screen.width() - 24.0).clamp(320.0, 520.0);
         let win_h = (screen.height() - 24.0).clamp(260.0, 440.0);
         let win_size = egui::vec2(win_w, win_h);
@@ -4479,7 +4479,7 @@ impl Editor {
     fn conflict_modal(&mut self, ctx: &egui::Context) {
         let Some(c) = self.cloud.conflict else { return };
         let mut pick: Option<u8> = None;
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 440.0);
         let max_h = (screen.height() - 110.0).max(100.0);
         egui::Modal::new(egui::Id::new("cloud_conflict")).show(ctx, |ui| {
@@ -4556,7 +4556,7 @@ impl Editor {
         let exp = self.game.doc.cloud.as_ref().map(|o| o.experience.clone()).unwrap_or_default();
         let pal = theme::current();
         let mut pick: Option<u8> = None; // 0 = cancel, 1 = save anyway, 2 = recover project
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 460.0);
         let max_h = (screen.height() - 110.0).max(100.0);
         egui::Modal::new(egui::Id::new("cloud_copy_save")).show(ctx, |ui| {
@@ -4619,7 +4619,7 @@ impl Editor {
         let mut close = false;
         let mut save_as = false;
         let mut recover = false;
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 460.0);
         let max_h = (screen.height() - 110.0).max(100.0);
         egui::Modal::new(egui::Id::new("cloud_save_error")).show(ctx, |ui| {
@@ -4669,7 +4669,7 @@ impl Editor {
         };
         let pal = theme::current();
         let busy = rec.busy.is_some();
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let (modal_w, modal_max_h, two_col) = project_recovery_modal_layout(screen.size());
         let content_w = (modal_w - 28.0).max(292.0);
         let scroll_max_h = (modal_max_h - 104.0).max(96.0);
@@ -5114,7 +5114,7 @@ impl Editor {
     fn published_banner_modal(&mut self, ctx: &egui::Context) {
         let Some(banner) = self.cloud.published_banner.clone() else { return };
         let mut close = false;
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 480.0);
         let max_h = (screen.height() - 110.0).max(120.0);
         egui::Modal::new(egui::Id::new("cloud_published_banner")).show(ctx, |ui| {
@@ -5176,7 +5176,7 @@ impl Editor {
     fn avatar_sync_warning_modal(&mut self, ctx: &egui::Context) {
         let Some(warning) = self.cloud.avatar_sync_warning.clone() else { return };
         let mut close = false;
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 460.0);
         let max_h = (screen.height() - 110.0).max(100.0);
         egui::Modal::new(egui::Id::new("cloud_avatar_sync_warning")).show(ctx, |ui| {
@@ -5245,7 +5245,7 @@ impl Editor {
     fn sync_warning_modal(&mut self, ctx: &egui::Context) {
         let Some(dialog) = self.cloud.sync_dialog.clone() else { return };
         let mut action: Option<u8> = None; // 0 = Continue Anyway, 1 = Retry, 2 = Cancel
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 520.0);
         let max_h = (screen.height() - 160.0).clamp(120.0, 340.0);
         let has_error = dialog.issues.iter().any(|i| i.kind.is_error());
@@ -5454,7 +5454,7 @@ impl Editor {
             return;
         };
         let mut pick: Option<bool> = None;
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 460.0);
         let max_h = (screen.height() - 110.0).max(100.0);
         egui::Modal::new(egui::Id::new("cloud_revert_version")).show(ctx, |ui| {
@@ -5576,7 +5576,7 @@ impl Editor {
         let mut set_avatar: Option<u32> = None;
         let mut world_edit: Option<(&'static str, rbx_dom_weak::types::Ref, &'static str, f32)> = None;
 
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let win_w = (screen.width() - 32.0).clamp(320.0, 640.0);
         let win_h = (screen.height() - 28.0).clamp(240.0, 420.0);
 
@@ -6314,7 +6314,7 @@ impl Editor {
         self.game.account.restore();
         let mut open = true;
         let mut todo: Vec<PickerDo> = Vec::new();
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 24.0).max(280.0);
         let max_h = (screen.height() - 24.0).max(200.0);
         egui::Window::new("Open from Roblox")

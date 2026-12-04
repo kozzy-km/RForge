@@ -87,7 +87,7 @@ impl CrashDialogState {
         };
 
         let pal = theme::current();
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let modal_w = (screen.width() - 32.0).clamp(320.0, 680.0);
         let modal_h = (screen.height() - 48.0).clamp(300.0, 560.0);
 
@@ -115,7 +115,7 @@ impl CrashDialogState {
                 color: egui::Color32::from_black_alpha(if pal.is_light { 45 } else { 140 }),
             });
 
-        egui::Window::new("Previous Session Crashed")
+        egui::Window::new("Previous Session Crashed").constrain_to(crate::ui_bounds::window_rect(ctx))
             .id(egui::Id::new("rustudio_crash_dialog"))
             .order(egui::Order::Foreground)
             .collapsible(false)

@@ -5,7 +5,7 @@
 //! auto-scroll at the edges, auto-expand on hover), a "+" on the hovered row
 //! that opens Insert Object for that object, and Studio's context menu.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use egui::{Pos2, Rect, RichText, Sense, Stroke, Vec2};
@@ -51,6 +51,32 @@ pub struct ExplorerState {
     last_filter: String,
     /// Touch-friendly multi-select mode (normal tap toggles selection like Ctrl+Click).
     pub multi_select: bool,
+    /// Rows drawn last frame with their rect and depth, to place the ghosts.
+    fx_last: Vec<(Ref, Rect, usize)>,
+    /// Rows that stopped matching, on their way out.
+    fx_ghosts: Vec<RowGhost>,
+    /// Every row that matched the last time the list was rebuilt, and the key it
+    /// was rebuilt from. Compared only when that key changes, so a big place
+    /// does not pay for a full walk every frame.
+    fx_all: HashSet<Ref>,
+    fx_key: (u64, u64, u64, u8, String),
+    /// Rows that just started matching, and when.
+    fx_enter: HashMap<Ref, Instant>,
+}
+
+/// A row that stopped matching the Explorer's filter, fading out where it stood.
+///
+/// The Explorer is virtualised (`ScrollArea::show_rows` with a uniform row
+/// height), so it cannot collapse a row's height the way the Insert Object and
+/// Properties lists do — that would break the row-index arithmetic. Instead a
+/// departing row is drawn as a ghost at its last position while the live rows
+/// re-flow underneath it, and a new match fades up in place.
+struct RowGhost {
+    rect: Rect,
+    name: String,
+    class: String,
+    depth: usize,
+    at: Instant,
 }
 
 /// Order-independent fingerprint of the expanded set.
@@ -541,7 +567,39 @@ impl Editor {
         }
         let mut actions: Vec<RowAction> = Vec::new();
         let mut drawn: Vec<(Ref, Rect)> = Vec::new();
+        let mut drawn_depth: HashMap<Ref, usize> = HashMap::new();
         self.explorer.plus_rect = None;
+        // Rows that just started matching fade up in place. The set is only
+        // walked when the list was actually rebuilt (edit, expand, new query),
+        // never per frame, and only the visible rows are looked up when drawing.
+        let fx_key = (
+            self.game.doc.id,
+            self.game.doc.tree_revision,
+            exp_key,
+            vis_bits,
+            self.explorer.filter.clone(),
+        );
+        // Rows that stopped matching outright — deleted, collapsed away or
+        // filtered out. Scrolling does not change the key, so it never lands
+        // here: a row that merely left the viewport must not fade.
+        let mut gone_refs: HashSet<Ref> = HashSet::new();
+        if self.explorer.fx_key != fx_key {
+            let fresh: HashSet<Ref> = rows.iter().map(|(r, _)| *r).collect();
+            if !self.explorer.fx_all.is_empty() && crate::motion::enabled() {
+                let now = Instant::now();
+                for r in fresh.difference(&self.explorer.fx_all) {
+                    self.explorer.fx_enter.insert(*r, now);
+                }
+                for r in self.explorer.fx_all.difference(&fresh) {
+                    gone_refs.insert(*r);
+                }
+            }
+            self.explorer.fx_all = fresh;
+            self.explorer.fx_key = fx_key;
+        }
+        self.explorer
+            .fx_enter
+            .retain(|_, at| at.elapsed().as_secs_f32() < crate::list_fx::IN);
         let out = scroll.show_rows(ui, ROW_H, rows.len(), |ui, range| {
             // Dragging near the top or bottom edge scrolls the list.
             if dragging {
@@ -571,8 +629,26 @@ impl Editor {
             for i in range {
                 let (r, depth) = rows[i];
                 let top = ui.cursor().min.y;
+                // A row that just started matching fades up in place. The row
+                // height stays fixed (the list is virtualised), so this is an
+                // opacity ramp rather than the collapse the other lists use.
+                let t = self
+                    .explorer
+                    .fx_enter
+                    .get(&r)
+                    .map(|at| crate::motion::progress(at.elapsed().as_secs_f32(), crate::list_fx::IN))
+                    .unwrap_or(1.0);
+                if t < 1.0 {
+                    ui.ctx().request_repaint();
+                }
+                let base = ui.opacity();
+                if t < 0.999 {
+                    ui.set_opacity(base * t);
+                }
                 self.explorer_row(ui, r, depth, i, row_w, sel_set.as_ref(), &mut actions);
+                ui.set_opacity(base);
                 drawn.push((r, Rect::from_min_max(egui::pos2(ui.min_rect().min.x, top), egui::pos2(ui.max_rect().max.x, top + ROW_H))));
+                drawn_depth.insert(r, depth);
                 self.hud.explorer_rows += 1;
             }
             // Space below the rows accepts drops onto the default parent.
@@ -600,9 +676,74 @@ impl Editor {
             .filter(|(_, r)| r.min.y >= vis_top - 0.5 && r.max.y <= vis_bottom + 0.5)
             .map(|(r, _)| *r)
             .collect();
+        // A row that stopped matching leaves a ghost where it stood, while the
+        // live rows re-flow underneath it.
+        let clip = out.inner_rect;
+        if !gone_refs.is_empty() {
+            let mut gone: Vec<(Ref, Rect, usize)> = self
+                .explorer
+                .fx_last
+                .iter()
+                .filter(|(r, rect, _)| gone_refs.contains(r) && clip.intersects(*rect))
+                .copied()
+                .collect();
+            // Keep the ones nearest the top, so a query that drops hundreds of
+            // rows does not spawn hundreds of animations.
+            gone.sort_by(|a, b| a.1.min.y.total_cmp(&b.1.min.y));
+            gone.truncate(24);
+            for (r, rect, depth) in gone {
+                let inst = self.game.doc.dom.get_by_ref(r);
+                let name = inst.map(|i| i.name.clone()).unwrap_or_default();
+                let class = inst.map(|i| i.class.clone()).unwrap_or_default();
+                self.explorer.fx_ghosts.push(RowGhost { rect, name, class, depth, at: Instant::now() });
+            }
+        }
+        self.explorer.fx_last = drawn
+            .iter()
+            .map(|(r, rect)| (*r, *rect, drawn_depth.get(r).copied().unwrap_or(0)))
+            .collect();
         self.explorer.row_rects = drawn;
+        self.paint_row_ghosts(ui, clip);
         for a in actions {
             self.apply_row_action(a, &rows);
+        }
+    }
+
+    /// Draw the Explorer's departing rows over the live list, fading and sliding
+    /// a few points to the left so they read as leaving rather than dimming.
+    fn paint_row_ghosts(&mut self, ui: &mut egui::Ui, clip: Rect) {
+        const GHOST_SECS: f32 = crate::list_fx::OUT;
+        if self.explorer.fx_ghosts.is_empty() {
+            return;
+        }
+        let pal = crate::studio_ui::theme::current();
+        let font = egui::FontId::proportional(13.0);
+        let p = ui.painter().with_clip_rect(clip);
+        self.explorer.fx_ghosts.retain(|g| {
+            let elapsed = g.at.elapsed().as_secs_f32();
+            if elapsed >= GHOST_SECS {
+                return false;
+            }
+            let t = crate::motion::ease_out(elapsed / GHOST_SECS);
+            let a = 1.0 - t;
+            let r = g.rect.translate(Vec2::new(-6.0 * t, 0.0));
+            let x0 = r.min.x + g.depth as f32 * INDENT;
+            let icon = Rect::from_center_size(Pos2::new(x0 + 22.0, r.center().y), Vec2::splat(16.0));
+            let mut ip = p.clone();
+            ip.set_opacity(a);
+            crate::icons::paint_class_icon(&ip, icon, &g.class);
+            let label = if g.name.is_empty() { format!("({})", g.class) } else { g.name.clone() };
+            ip.text(
+                Pos2::new(x0 + 34.0, r.center().y),
+                egui::Align2::LEFT_CENTER,
+                label,
+                font.clone(),
+                pal.text,
+            );
+            true
+        });
+        if !self.explorer.fx_ghosts.is_empty() {
+            ui.ctx().request_repaint();
         }
     }
 

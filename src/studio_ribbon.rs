@@ -467,14 +467,22 @@ impl Editor {
     }
 
     /// The selected ribbon tab's buttons, grouped with dividers like Studio's.
-    pub fn studio_ribbon(&mut self, ui: &mut egui::Ui) {
+    /// Draws the ribbon and returns the height its content actually wants, in
+    /// points, excluding the panel's own margins.
+    ///
+    /// Measured *inside* the scroll area, where the row is laid out at its natural
+    /// height. Measuring the panel's content ui instead would report the height
+    /// the panel was drawn at — the panel forces a minimum, and the scroll area
+    /// shrinks to the space it is given — so the smoothed height in
+    /// `src/layout_fx.rs` would chase its own output and never move.
+    pub fn studio_ribbon(&mut self, ui: &mut egui::Ui) -> f32 {
         let ctx = ui.ctx().clone();
         let mut act: Option<String> = None;
         if self.ui.tab != RibbonTab::Plugins {
             self.plugins_tab_hidden();
         }
         let a = &mut act;
-        egui::ScrollArea::horizontal()
+        let ribbon_row = egui::ScrollArea::horizontal()
             .id_salt(("studio_ribbon_scroll", self.ui.tab as u8))
             .auto_shrink([false, true])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
@@ -627,7 +635,17 @@ impl Editor {
                 }
             }
         });
+        ui.min_rect().height()
         });
+        // The row's own height plus the horizontal scroll bar's allowance when
+        // this tab overflows: the bar allocates space below the content, and
+        // leaving it out would clip it.
+        let bar_h = if ribbon_row.content_size.x > ribbon_row.inner_rect.width() + 0.5 {
+            ui.spacing().scroll.allocated_width()
+        } else {
+            0.0
+        };
+        let natural_h = ribbon_row.inner + bar_h;
         self.ribbon_color_popup(&ctx);
         if let Some(a) = act {
             self.ui_action(&ctx, &a);
@@ -639,6 +657,7 @@ impl Editor {
                 }
             }
         }
+        natural_h
     }
 
     /// Studio PNG icon URI when `action` is currently backed by a Roblox

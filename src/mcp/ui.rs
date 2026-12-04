@@ -116,7 +116,7 @@ impl Editor {
         let at = egui::pos2(at.x.min(ctx.content_rect().right() - 8.0), at.y);
         let max_w = (ctx.content_rect().width() - 16.0).clamp(280.0, 560.0);
         let max_h = (ctx.content_rect().height() - 68.0).clamp(240.0, 760.0);
-        egui::Window::new("MCP Server")
+        egui::Window::new("MCP Server").constrain_to(crate::ui_bounds::window_rect(ctx))
             .id(egui::Id::new("mcp_panel"))
             .order(egui::Order::Foreground)
             .open(&mut open)
@@ -381,7 +381,7 @@ impl Editor {
         let left = 120.0 - at.elapsed().as_secs_f32();
         let live = self.live_team_create_ids().is_some();
         let mut answer = None;
-        egui::Window::new("Allow this MCP call?")
+        egui::Window::new("Allow this MCP call?").constrain_to(crate::ui_bounds::window_rect(ctx))
             .id(egui::Id::new("mcp_confirm"))
             .order(egui::Order::Foreground)
             .collapsible(false)

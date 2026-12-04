@@ -264,7 +264,7 @@ fn asset_config_ui(ctx: &egui::Context, doc: &rustudio_core::doc::Document) {
                 close.push(cfg.id);
                 continue;
             }
-            egui::Window::new("Asset Configuration")
+            egui::Window::new("Asset Configuration").constrain_to(crate::ui_bounds::window_rect(ctx))
                 .id(egui::Id::new(("plugin_asset_config", cfg.id)))
                 .order(egui::Order::Foreground)
                 .collapsible(false)
@@ -416,7 +416,7 @@ pub fn ui(ctx: &egui::Context, doc: &rustudio_core::doc::Document) {
     PICKERS.with(|p| {
         let mut done = Vec::new();
         for (id, ty, text) in p.borrow_mut().iter_mut() {
-            egui::Window::new("Asset Configuration")
+            egui::Window::new("Asset Configuration").constrain_to(crate::ui_bounds::window_rect(ctx))
                 .id(egui::Id::new(("plugin_asset_picker", *id)))
                 .order(egui::Order::Foreground)
                 .collapsible(false)

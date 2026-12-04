@@ -1,0 +1,134 @@
+//! Screen bounds that do not move when the soft keyboard opens.
+//!
+//! On Android the keyboard is reported as a bottom safe-area inset
+//! (`src/android/keyboard.rs`), so `ctx.content_rect()` loses the strip the
+//! keyboard covers. That is right for laying out a panel, and wrong for
+//! constraining a floating surface:
+//!
+//! * `egui::Window` clamps `Resize::max_size` to its constrain rect, and
+//!   `Resize` **persists** `desired_size`. A window open when the keyboard
+//!   appeared was therefore shrunk and *stayed* shrunk after the keyboard left.
+//! * `Area::begin` clamps the size the same way, so the Insert Object popup
+//!   collapsed to its minimum height and never came back.
+//!
+//! [`window_rect`] is the constrain rect floating surfaces should use: the
+//! content rect with the keyboard's strip put back. Size comes from it, so a
+//! surface keeps its size across the keyboard; position can still be clamped to
+//! [`visible_rect`] (the keyboard-aware rect) so it stays reachable.
+//!
+//! Nothing here allocates, and with no keyboard up both rects are identical.
+
+use egui::{Context, Rect};
+
+/// How much of the bottom of the viewport the soft keyboard is covering, in
+/// points. Zero when it is down.
+///
+/// The keyboard bridge only ever sets the bottom inset (cutout padding is drawn
+/// by `src/app.rs` as panels), so the difference between the two rects is the
+/// keyboard and nothing else.
+pub fn keyboard_height(ctx: &Context) -> f32 {
+    let full = ctx.viewport_rect();
+    let content = ctx.content_rect();
+    (full.max.y - content.max.y).max(0.0)
+}
+
+/// True while the soft keyboard is covering part of the screen.
+pub fn keyboard_up(ctx: &Context) -> bool {
+    keyboard_height(ctx) > 1.0
+}
+
+/// The rect to constrain floating windows and popups to: the content rect with
+/// the keyboard's strip restored, so their size never depends on the keyboard.
+pub fn window_rect(ctx: &Context) -> Rect {
+    let content = ctx.content_rect();
+    let full = ctx.viewport_rect();
+    Rect::from_min_max(content.min, egui::pos2(content.max.x, full.max.y.max(content.max.y)))
+}
+
+/// The rect actually visible above the keyboard. Use it for *position*, never
+/// for size: a surface should move to stay reachable, not shrink.
+pub fn visible_rect(ctx: &Context) -> Rect {
+    ctx.content_rect()
+}
+
+/// Clamp `pos` so a surface of `size` stays above the keyboard when it fits, and
+/// otherwise stays on screen at its full size (part of it may sit behind the
+/// keyboard, which is better than becoming unusably small).
+pub fn place(ctx: &Context, pos: egui::Pos2, size: egui::Vec2, margin: f32) -> egui::Pos2 {
+    let stable = window_rect(ctx).shrink(margin);
+    let visible = visible_rect(ctx).shrink(margin);
+    let mut p = pos;
+    // Prefer the visible rect; fall back to the stable one when the surface is
+    // taller than the space the keyboard leaves.
+    let room = if size.y <= visible.height() { visible } else { stable };
+    p.x = p.x.clamp(stable.min.x, (stable.max.x - size.x).max(stable.min.x));
+    p.y = p.y.clamp(room.min.y, (room.max.y - size.y).max(room.min.y));
+    p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Pos2, RawInput, Rect, Vec2};
+
+    /// A context whose viewport is 800x400 with `kb` points of keyboard.
+    fn ctx(kb: f32) -> Context {
+        let c = Context::default();
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 400.0))),
+            safe_area_insets: Some(egui::SafeAreaInsets(egui::epaint::MarginF32 {
+                left: 0.0,
+                right: 0.0,
+                top: 0.0,
+                bottom: kb,
+            })),
+            ..Default::default()
+        };
+        c.begin_pass(raw);
+        c
+    }
+
+    #[test]
+    fn the_window_rect_ignores_the_keyboard() {
+        let down = ctx(0.0);
+        let up = ctx(160.0);
+        assert_eq!(window_rect(&down), window_rect(&up));
+        assert_eq!(window_rect(&up).height(), 400.0);
+        // The visible rect *does* shrink; that is the point of having two.
+        assert_eq!(visible_rect(&up).height(), 240.0);
+    }
+
+    #[test]
+    fn keyboard_height_reads_the_inset() {
+        assert_eq!(keyboard_height(&ctx(0.0)), 0.0);
+        assert_eq!(keyboard_height(&ctx(160.0)), 160.0);
+        assert!(!keyboard_up(&ctx(0.0)));
+        assert!(keyboard_up(&ctx(160.0)));
+    }
+
+    #[test]
+    fn a_surface_that_fits_moves_above_the_keyboard() {
+        let c = ctx(160.0);
+        let size = Vec2::new(240.0, 120.0);
+        let p = place(&c, Pos2::new(100.0, 330.0), size, 8.0);
+        assert!(p.y + size.y <= visible_rect(&c).max.y - 8.0 + 0.01, "got {p:?}");
+    }
+
+    #[test]
+    fn a_surface_taller_than_the_gap_keeps_its_size_on_screen() {
+        let c = ctx(300.0);
+        let size = Vec2::new(240.0, 320.0);
+        let p = place(&c, Pos2::new(100.0, 300.0), size, 8.0);
+        // It cannot fit above the keyboard, so it is placed against the full
+        // screen instead of being squashed into the 100 points left.
+        assert!(p.y >= window_rect(&c).min.y + 8.0 - 0.01);
+        assert!(p.y + size.y <= window_rect(&c).max.y - 8.0 + 0.01, "got {p:?}");
+    }
+
+    #[test]
+    fn placement_never_pushs_a_surface_off_the_left_or_top() {
+        let c = ctx(160.0);
+        let p = place(&c, Pos2::new(-500.0, -500.0), Vec2::new(240.0, 120.0), 8.0);
+        assert!(p.x >= 8.0 && p.y >= 8.0, "got {p:?}");
+    }
+}

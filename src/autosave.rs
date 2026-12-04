@@ -432,7 +432,7 @@ impl Editor {
             return;
         };
         let mut action: Option<bool> = None; // Some(true) = recover, Some(false) = discard
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 460.0);
         let max_h = (screen.height() - 110.0).max(120.0);
 

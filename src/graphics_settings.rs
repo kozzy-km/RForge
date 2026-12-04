@@ -13,8 +13,8 @@ impl Editor {
             return;
         }
         let mut open = true;
-        let screen = ctx.content_rect();
-        egui::Window::new("GPU & Display Info")
+        let screen = crate::ui_bounds::window_rect(ctx);
+        egui::Window::new("GPU & Display Info").constrain_to(crate::ui_bounds::window_rect(ctx))
             .id(egui::Id::new("graphics_settings_window"))
             .order(egui::Order::Foreground)
             .open(&mut open)

@@ -239,7 +239,7 @@ impl Editor {
         let mut ok = false;
         let mut cancel = false;
         let mut restore = false;
-        egui::Window::new("Keyboard and Mouse")
+        egui::Window::new("Keyboard and Mouse").constrain_to(crate::ui_bounds::window_rect(ctx))
             .id(egui::Id::new("customize_shortcuts"))
             .order(egui::Order::Foreground)
             .open(&mut open)

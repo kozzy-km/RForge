@@ -2204,7 +2204,7 @@ fn paint_card(ui: &egui::Ui, r: Rect, hov: bool, title: &str, sub: &str, thumb: 
     let t = crate::motion::hover(ui.ctx(), egui::Id::new(("rforge_card_mv", title)), hov);
     // Arrival: the card rises into place and fades up, a few milliseconds after
     // the one before it, so a grid cascades instead of popping in all at once.
-    let arrive = crate::start_fx::card(crate::start_fx::next_card());
+    let arrive = crate::start_fx::card(ui.ctx(), crate::start_fx::next_card());
     let mut cr = crate::motion::lift(r, t, 2.5);
     if arrive < 0.999 {
         cr = cr.translate(egui::vec2(0.0, 10.0 * (1.0 - arrive)));

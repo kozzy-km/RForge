@@ -1350,7 +1350,7 @@ impl AssetPicker {
         }
 
         let target = self.target.clone()?;
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let win_w = (screen.width() - 24.0).clamp(320.0, 620.0);
         let win_h = (screen.height() - 24.0).clamp(260.0, 440.0);
         let win_size = egui::vec2(win_w, win_h);
