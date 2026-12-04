@@ -59,6 +59,8 @@ pub mod ui_bounds;
 pub mod exit_fx;
 pub mod layout_fx;
 pub mod panel_fx;
+/// The editor chrome's profiler counters and scopes (E1, docs/PERF_AUDIT.md).
+mod ui_profile;
 pub mod top_cluster;
 /// The startup intro. Only Android shows it (see `App::frame`), but the module
 /// builds everywhere so its geometry and hand-over tests run in host CI.

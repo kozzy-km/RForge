@@ -127,6 +127,13 @@ pub fn entering(key: &'static str) -> bool {
     })
 }
 
+/// How many closed panels are still fading. A profiler counter (E1): a floating
+/// panel that is wrongly read as closed shows up here as a count that never
+/// falls, one new ghost per frame.
+pub fn ghost_count() -> usize {
+    STATE.with(|s| s.borrow().ghosts.len())
+}
+
 /// Forget a panel, so reopening it plays the ramp again.
 pub fn forget(key: &'static str) {
     STATE.with(|s| {
@@ -149,6 +156,10 @@ pub fn tick(
     live: &HashSet<&'static str>,
     mut snapshot: impl FnMut(&'static str) -> Option<(LayerId, Vec<ClippedShape>)>,
 ) {
+    // E1 (docs/PERF_AUDIT.md): the exit fader runs at the end of every frame,
+    // outside the dock's scope. `panel_fx_tick` is the diff, `panel_fx_ghosts`
+    // the clone + fade + paint of the departing panels.
+    let _p = rustudio_core::bench::scope("panel_fx_tick");
     if !crate::motion::enabled() {
         STATE.with(|s| *s.borrow_mut() = State::default());
         return;
@@ -179,6 +190,7 @@ pub fn tick(
             return false;
         }
         let pal = crate::studio_ui::theme::current();
+        let _g = rustudio_core::bench::scope("panel_fx_ghosts");
         // Collect first, then paint: `ctx.graphics_mut` takes the context lock,
         // so nothing inside it may call back into the context.
         let mut paint: Vec<(LayerId, Rect, egui::Shape)> = Vec::new();
@@ -357,5 +369,83 @@ mod tests {
     fn the_exit_is_shorter_than_the_entrance() {
         assert!(OUT < IN, "leaving should feel decisive");
         assert!(OUT > 0.1, "too short to read as motion");
+    }
+
+    /// A panel dragged into a floating window keeps drawing every frame while
+    /// its key stays in `live` (`app::live_panel_keys` counts floating windows,
+    /// not just the dock). It must finish its entrance and never be ghosted.
+    #[test]
+    fn a_floating_panel_finishes_its_entrance_and_never_ghosts() {
+        let _pin = crate::motion::test_support::pin(true);
+        let c = ctx();
+        reset();
+        let open = live(&["explorer"]);
+        for frame in 0..8 {
+            c.run_ui(egui::RawInput::default(), |ui| {
+                enter(ui, "explorer");
+            })
+            .drop_without_applying_deltas();
+            tick(&c, &open, |_| panic!("a floating panel must keep its cache"));
+            STATE.with(|s| {
+                let s = s.borrow();
+                assert!(s.ghosts.is_empty(), "frame {frame}: a floating panel is not closing");
+                assert!(
+                    s.entered.contains_key("explorer"),
+                    "frame {frame}: the entrance ramp must not restart"
+                );
+            });
+        }
+        // Let the ramp's time pass: the body ends fully opaque rather than stuck
+        // near FLOOR, which is what made a floating Explorer look empty.
+        STATE.with(|s| {
+            s.borrow_mut().entered.insert(
+                "explorer",
+                Instant::now() - std::time::Duration::from_secs_f32(IN + 0.05),
+            );
+        });
+        let mut t = 0.0;
+        c.run_ui(egui::RawInput::default(), |ui| {
+            t = enter(ui, "explorer");
+        })
+        .drop_without_applying_deltas();
+        assert!(opacity(t) > 0.99, "a settled floating panel is opaque, got {}", opacity(t));
+        assert!(!entering("explorer"));
+        reset();
+    }
+
+    /// The failure mode the fix removes, kept as a contract test: a key missing
+    /// from `live` is *closed*, so redrawing it every frame stacks one ghost per
+    /// frame — the "multiplied" trailing copies seen while dragging a window.
+    /// The cure belongs in the `live` set, not in suppressing ghosts here.
+    #[test]
+    fn a_key_missing_from_live_ghosts_once_per_frame() {
+        let _pin = crate::motion::test_support::pin(true);
+        let c = ctx();
+        reset();
+        let frames = 6;
+        for _ in 0..frames {
+            c.run_ui(egui::RawInput::default(), |ui| {
+                enter(ui, "explorer");
+            })
+            .drop_without_applying_deltas();
+            tick(&c, &live(&[]), |_| None);
+            // This test is about accumulation, not expiry (covered above), so
+            // keep every ghost young however slow the host running it is.
+            STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                for g in &mut s.ghosts {
+                    g.at = Instant::now();
+                }
+            });
+        }
+        STATE.with(|s| {
+            let s = s.borrow();
+            assert_eq!(
+                s.ghosts.len(),
+                frames - 1,
+                "the first frame has no previous paint to fade"
+            );
+        });
+        reset();
     }
 }

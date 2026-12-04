@@ -74,6 +74,11 @@ pub fn handled(layer_id: LayerId) {
     });
 }
 
+/// How many surfaces are still fading out. A profiler counter (E1).
+pub fn ghost_count() -> usize {
+    STATE.with(|s| s.borrow().ghosts.len())
+}
+
 /// True while another module owns this layer's exit.
 fn is_handled(handled: &HashMap<LayerId, Instant>, layer: &LayerId) -> bool {
     handled.get(layer).is_some_and(|at| at.elapsed().as_secs_f32() < 1.0)
@@ -81,6 +86,10 @@ fn is_handled(handled: &HashMap<LayerId, Instant>, layer: &LayerId) -> bool {
 
 /// Snapshot, diff and paint. Call once per frame after all UI has been drawn.
 pub fn tick(ctx: &Context) {
+    // E1 (docs/PERF_AUDIT.md): this watches every foreground layer each frame,
+    // so its cost scales with the open menus, not with the scene. Split into
+    // the snapshot (`ui_exit_fx_capture`) and the fade (`ui_exit_fx_fade`).
+    let _p = rustudio_core::bench::scope("ui_exit_fx");
     if !crate::motion::enabled() {
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -91,6 +100,7 @@ pub fn tick(ctx: &Context) {
         return;
     }
 
+    let _capture = rustudio_core::bench::scope("ui_exit_fx_capture");
     let visible = ctx.memory(|m| m.areas().visible_layer_ids());
     let now: HashMap<LayerId, Vec<ClippedShape>> = STATE.with(|s| {
         let state = s.borrow();
@@ -109,6 +119,7 @@ pub fn tick(ctx: &Context) {
         }
         now
     });
+    drop(_capture);
 
     let ghost_layer = LayerId::new(GHOST_LAYER, egui::Id::new("rforge_exit_fx"));
     let animating = STATE.with(|s| {
@@ -133,6 +144,7 @@ pub fn tick(ctx: &Context) {
         if state.ghosts.is_empty() {
             return false;
         }
+        let _fade = rustudio_core::bench::scope("ui_exit_fx_fade");
         ctx.graphics_mut(|g| {
             let list = g.entry(ghost_layer);
             for ghost in &state.ghosts {
