@@ -111,6 +111,49 @@ pub fn widget_animation_time() -> f32 {
     if enabled() { HOVER } else { 0.0 }
 }
 
+// ---------------------------------------------------------------------------
+// UI-only animation frames: let the 3D viewport rest while the chrome moves.
+//
+// Opening a panel or switching a ribbon tab drives `request_repaint()` at the
+// display rate for a fifth of a second. Without this, every one of those frames
+// also re-renders the whole 3D scene on the GPU even though nothing in the world
+// changed — the single biggest reason those animations used to tank the frame
+// rate on a phone. The animation drivers mark the frame here; the viewport reads
+// the mark and reuses its last rendered texture instead of re-rendering.
+//
+// Two slots, swapped once per frame in `finish_frame`: a driver marks `next`
+// during the frame, and the viewport reads `current` (the previous frame's
+// mark). The one-frame lag is invisible across a 0.2 s animation and makes the
+// signal independent of whether the animating panel draws before or after the
+// viewport in the dock.
+// ---------------------------------------------------------------------------
+
+/// Mark this frame as driven by a UI-only animation (a panel entrance/exit, a
+/// ribbon height chase, the tab pill). The viewport may reuse its cached scene
+/// texture on the following frame instead of re-rendering the world.
+pub fn mark_ui_anim(ctx: &Context) {
+    if !enabled() {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(Id::new("rforge_ui_anim_next"), true));
+}
+
+/// Whether the previous frame was a UI-only animation frame. Read by the 3D
+/// viewport to decide whether it can reuse its last rendered texture.
+pub fn ui_anim_frame(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(Id::new("rforge_ui_anim_current")).unwrap_or(false))
+}
+
+/// End-of-frame swap: this frame's marks become the next frame's signal, and the
+/// marks reset. Call once per frame after every animation driver has run.
+pub fn end_ui_anim_frame(ctx: &Context) {
+    ctx.data_mut(|d| {
+        let next = d.get_temp::<bool>(Id::new("rforge_ui_anim_next")).unwrap_or(false);
+        d.insert_temp(Id::new("rforge_ui_anim_current"), next);
+        d.insert_temp(Id::new("rforge_ui_anim_next"), false);
+    });
+}
+
 /// Ease-out cubic: quick to react, soft to land.
 fn out_cubic(t: f32) -> f32 {
     let u = 1.0 - t.clamp(0.0, 1.0);
@@ -578,5 +621,30 @@ mod tests {
         // Already-translucent colours scale from their own alpha, not from opaque.
         let wash = fade(c, 0.5);
         assert_eq!(fade(wash, 0.5).a(), 64);
+    }
+
+    #[test]
+    fn ui_anim_marks_publish_on_the_frame_swap() {
+        let _pin = test_support::pin(true);
+        let c = Context::default();
+        // Nothing marked: the viewport must render normally.
+        assert!(!ui_anim_frame(&c));
+        mark_ui_anim(&c);
+        // The mark is for the *next* frame, so the current one is still clear.
+        assert!(!ui_anim_frame(&c), "a mark must not leak into its own frame");
+        end_ui_anim_frame(&c);
+        assert!(ui_anim_frame(&c), "the swap publishes the mark");
+        // A quiet frame (no new mark) clears the signal again.
+        end_ui_anim_frame(&c);
+        assert!(!ui_anim_frame(&c), "the signal must not stick once motion settles");
+    }
+
+    #[test]
+    fn motion_off_never_marks_a_ui_anim_frame() {
+        let _pin = test_support::pin(false);
+        let c = Context::default();
+        mark_ui_anim(&c);
+        end_ui_anim_frame(&c);
+        assert!(!ui_anim_frame(&c), "with animations off the viewport always renders");
     }
 }

@@ -445,12 +445,18 @@ impl Editor {
             let y = ui.min_rect().min.y;
             // One active pill that slides between tabs instead of jumping.
             let active_idx = RibbonTab::ALL.iter().position(|t| *t == self.ui.tab).unwrap_or(0);
+            let pill_target = x0 + active_idx as f32 * tab_w;
             let pill_x = crate::motion::value(
                 ui.ctx(),
                 egui::Id::new("ribbon_active_pill"),
-                x0 + active_idx as f32 * tab_w,
+                pill_target,
                 crate::motion::CARD,
             );
+            // The pill sliding between tabs is a UI-only animation: let the 3D
+            // viewport reuse its cached texture while it travels.
+            if (pill_x - pill_target).abs() > 0.5 {
+                crate::motion::mark_ui_anim(ui.ctx());
+            }
             // Everything the strip draws is clipped to its own region, so even
             // a row too narrow for six tabs cannot spill onto the cluster.
             let tab_p = ui.painter().with_clip_rect(Rect::from_min_max(

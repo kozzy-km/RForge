@@ -32,7 +32,12 @@ const FILL: (f32, f32) = (0.70, 1.22);
 /// One accent highlight travels through the letters.
 const SHEEN: (f32, f32) = (1.24, 1.64);
 /// The intro is over; from here it can hand over.
-const INTRO_END: f32 = 1.80;
+const INTRO_END: f32 = 2.80;
+/// The draw/fill/sheen choreography below is authored against a 1.8 s intro.
+/// Stretching the whole sequence to 2.8 s is a single time scale, so every beat
+/// (the pen, the bloom, the sheen) keeps its relative spacing and the hand-off
+/// lands on INTRO_END without re-tuning each constant.
+const TEMPO: f32 = 1.80 / INTRO_END;
 /// Cross-fade onto whatever comes next.
 const LEAVE: f32 = 0.34;
 /// Static hold when Interface animations are off.
@@ -196,7 +201,7 @@ impl Splash {
                 let fit = crate::icons::wordmark_fit(slot);
 
                 if anim {
-                    draw_intro(&p, fit, elapsed, alpha, &pal);
+                    draw_intro(&p, fit, elapsed * TEMPO, alpha, &pal);
                 } else {
                     crate::icons::paint_wordmark(&p, fit, crate::motion::fade(pal.text, alpha));
                 }
@@ -285,12 +290,19 @@ fn draw_intro(
 
     // A real radial gradient behind the mark, tied to the fill so the light
     // arrives with the ink. Low enough to read as atmosphere, not a spotlight.
+    // Once the sheen has passed, the glow breathes gently so the longer hold
+    // before the hand-off reads as alive rather than frozen.
+    let breath = if elapsed > SHEEN.1 {
+        1.0 + 0.12 * ((elapsed - SHEEN.1) * 2.4).sin()
+    } else {
+        1.0
+    };
     crate::motion::radial_glow(
         p,
         fit.center(),
         fit.width() * 0.62,
         pal.accent_hero,
-        0.085 * fill_t * alpha,
+        0.085 * fill_t * breath * alpha,
     );
 
     // Strokes: drawn on, then handed over to the fill.
@@ -440,5 +452,19 @@ mod tests {
         let s = Splash::new(true);
         assert!(s.first_run());
         assert!(!s.intro_done);
+    }
+
+    #[test]
+    fn the_intro_runs_about_two_point_eight_seconds() {
+        assert!((INTRO_END - 2.80).abs() < 0.01, "the intro is ~2.8 s");
+        // TEMPO maps the authored 1.8 s choreography onto the longer intro, so
+        // every beat keeps its relative spacing and lands before the hand-off.
+        let real = |t: f32| t / TEMPO;
+        assert!((1.80 / TEMPO - INTRO_END).abs() < 0.01);
+        assert!(real(DRAW_END) < real(FILL.1), "the pen finishes before the fill does");
+        assert!(real(FILL.1) < real(SHEEN.1), "the fill precedes the sheen");
+        assert!(real(SHEEN.1) <= INTRO_END, "the sheen finishes before the hand-off");
+        // A beat of stillness is left between the sheen and the cross-fade.
+        assert!(INTRO_END - real(SHEEN.1) > 0.1);
     }
 }

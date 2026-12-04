@@ -30,10 +30,24 @@ driven by keeping the thing alive for a beat after its owner says it is gone.
 | `layout_fx::TAU` | 0.055 | time constant of a smoothed chrome height (~0.2 s to settle) |
 | `panel_fx::IN` / `OUT` | 0.24 / 0.20 | a docked panel arriving / leaving the dock |
 | `welcome::PAGE_SECS` | 0.26 | the setup wizard's step cross-fade |
-| `splash::INTRO_END` | 1.80 | the startup wordmark |
+| `splash::INTRO_END` | 2.80 | the startup wordmark (choreography stretched by `TEMPO`) |
+| `bootstrapper::LEAVE` | 0.38 | loading screen cross-fading into the wizard |
 
 Easing is `out_cubic` (`motion::ease_out`); `motion::spring` overshoots to about
 1.10 for things that should feel physical.
+
+### The viewport rests while only the chrome moves
+
+A UI-only animation (a panel fading in/out, the ribbon height chase, the tab
+pill) drives repaints at the display rate, but the 3D world is not changing.
+Re-rendering the whole scene on the GPU for each of those frames is what used to
+tank the frame rate on a phone. The animation drivers call
+`motion::mark_ui_anim`; `finish_frame` publishes the mark with
+`motion::end_ui_anim_frame`; and the viewport (`Game::draw_world`) reuses its last
+rendered texture while the mark is set **and** a doc-journal + camera signature
+still matches. A moved camera or an edited document always forces a fresh render,
+so the shortcut can never show a stale world. This generalizes the cached-texture
+trick the dock separator drag already used.
 
 ## Modules
 

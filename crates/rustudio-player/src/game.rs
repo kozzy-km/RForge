@@ -18,6 +18,11 @@ pub struct Game {
     pub last_render_target: [u32; 2],
     pub last_render_scale: f32,
     pub scene_synced_frame: u64,
+    /// The world state (doc journal + camera) the cached scene texture depicts.
+    /// On a UI-only animation frame the viewport reuses that texture instead of
+    /// re-rendering, but only while this signature still matches — a moved
+    /// camera or an edited document forces a fresh render (src/motion.rs).
+    pub ui_anim_sig: Option<(u64, glam::Vec3, glam::Vec3)>,
     pub doc: Document,
     pub cam: Camera,
     pub scene: Scene,
@@ -178,6 +183,7 @@ impl Game {
             last_render_target: [0, 0],
             last_render_scale: 1.0,
             scene_synced_frame: 0,
+            ui_anim_sig: None,
             doc: Document::new_place(),
             cam: Camera::default(),
             scene: Scene::default(),
