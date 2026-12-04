@@ -94,16 +94,22 @@ pub fn monogram(ui: &mut egui::Ui, size: f32) {
 /// without guessing and without letterboxing it.
 pub const WORDMARK_ASPECT: f32 = 925.0 / 256.0;
 
-/// The RForge wordmark, fitted into `r` (centred, aspect preserved).
-pub fn paint_wordmark(p: &Painter, r: Rect, tint: Color32) {
+/// The rect the wordmark actually occupies inside `r` (centred, aspect kept).
+/// Exposed so the startup splash can map its outline coordinates onto exactly
+/// the same box the texture is painted into.
+pub fn wordmark_fit(r: Rect) -> Rect {
     let mut w = r.width();
     let mut h = w / WORDMARK_ASPECT;
     if h > r.height() {
         h = r.height();
         w = h * WORDMARK_ASPECT;
     }
-    let fit = Rect::from_center_size(r.center(), Vec2::new(w, h));
-    paint_mark(p, fit, "rforge-wordmark", WORDMARK_PNG, tint);
+    Rect::from_center_size(r.center(), Vec2::new(w, h))
+}
+
+/// The RForge wordmark, fitted into `r` (centred, aspect preserved).
+pub fn paint_wordmark(p: &Painter, r: Rect, tint: Color32) {
+    paint_mark(p, wordmark_fit(r), "rforge-wordmark", WORDMARK_PNG, tint);
 }
 
 /// Allocates a wordmark slot `height` tall and as wide as the art needs.

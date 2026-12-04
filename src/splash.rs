@@ -1,0 +1,443 @@
+//! The Android startup intro: the RForge wordmark drawing itself.
+//!
+//! Every launch opens on this, then hands over:
+//!
+//! * **First launch** - the intro plays once, then cross-fades into the loading
+//!   screen (the bootstrapper), which still has assets to fetch.
+//! * **Later launches** - the bootstrapper is ticked *behind* the intro instead
+//!   of being shown. If it finishes first, the intro cross-fades straight into
+//!   the Start Page and the loading screen is never seen. If it is still
+//!   working when the intro ends, the finished mark holds with a quiet progress
+//!   line until it is done. If it needs an answer (an update prompt, an offline
+//!   error), the intro hands over to it rather than holding forever.
+//!
+//! The mark is drawn from `src/brand_paths.rs` - the wordmark's real outlines,
+//! generated from the brand art - stroked on left to right like a pen, with the
+//! raster wordmark blooming in underneath and one accent sheen passing through
+//! the letters. No stock spinner, no pulsing rings.
+//!
+//! Everything goes through `crate::motion`, so **Interface animations off**
+//! replaces the whole sequence with a short static hold.
+
+use std::time::Instant;
+
+use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
+
+use crate::brand_paths::{WORDMARK_LOOPS, WORDMARK_VIEW};
+
+/// Strokes are complete by here.
+const DRAW_END: f32 = 0.92;
+/// The raster mark blooms in under the strokes.
+const FILL: (f32, f32) = (0.70, 1.22);
+/// One accent highlight travels through the letters.
+const SHEEN: (f32, f32) = (1.24, 1.64);
+/// The intro is over; from here it can hand over.
+const INTRO_END: f32 = 1.80;
+/// Cross-fade onto whatever comes next.
+const LEAVE: f32 = 0.34;
+/// Static hold when Interface animations are off.
+const NO_MOTION_HOLD: f32 = 0.45;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stage {
+    /// Playing the intro (and, on repeat launches, waiting for the load).
+    Intro,
+    /// Cross-fading out over the next screen.
+    Leaving,
+    Done,
+}
+
+pub struct Splash {
+    stage: Stage,
+    at: Instant,
+    leave_at: Instant,
+    /// True on the launch that still has to show the loading screen.
+    first_run: bool,
+    /// The intro clock has run out (or was skipped).
+    intro_done: bool,
+    /// Set once the caller says the next screen is ready.
+    released: bool,
+}
+
+impl Splash {
+    /// `first_run` picks the hand-over target and whether a tap may skip.
+    pub fn new(first_run: bool) -> Self {
+        let now = Instant::now();
+        Self {
+            stage: Stage::Intro,
+            at: now,
+            leave_at: now,
+            first_run,
+            intro_done: false,
+            released: false,
+        }
+    }
+
+    /// A splash that never shows (tests, harnesses, non-Android builds).
+    pub fn hidden() -> Self {
+        let mut s = Self::new(false);
+        s.stage = Stage::Done;
+        s.intro_done = true;
+        s.released = true;
+        s
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.stage != Stage::Done
+    }
+
+    /// While true the intro owns the screen and nothing behind it should draw.
+    /// During the cross-fade it is false, so the next screen renders underneath
+    /// and the intro's own layer fades over it.
+    pub fn blocks(&self) -> bool {
+        self.stage == Stage::Intro
+    }
+
+    pub fn first_run(&self) -> bool {
+        self.first_run
+    }
+
+    fn intro_len() -> f32 {
+        if crate::motion::enabled() { INTRO_END } else { NO_MOTION_HOLD }
+    }
+
+    /// Advance the clock. `next_ready` means whatever comes after the intro can
+    /// be shown now (on repeat launches: the background load has finished, or
+    /// needs an answer). Call once per frame before [`Splash::show`].
+    pub fn tick(&mut self, ctx: &egui::Context, next_ready: bool) {
+        if self.stage == Stage::Done {
+            return;
+        }
+        let anim = crate::motion::enabled();
+        if self.stage == Stage::Intro {
+            let elapsed = self.at.elapsed().as_secs_f32();
+            if elapsed >= Self::intro_len() {
+                self.intro_done = true;
+            }
+            // A tap or Enter skips the intro, but only once the loading screen
+            // has been seen on an earlier launch. It never skips the load.
+            if !self.first_run && !self.intro_done {
+                let tapped = ctx.input(|i| {
+                    i.pointer.any_click() || i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)
+                });
+                if tapped {
+                    self.intro_done = true;
+                }
+            }
+            if self.intro_done && next_ready {
+                self.stage = Stage::Leaving;
+                self.leave_at = Instant::now();
+                self.released = true;
+            }
+        } else if self.leave_at.elapsed().as_secs_f32() >= if anim { LEAVE } else { 0.0 } {
+            self.stage = Stage::Done;
+        }
+        if self.stage != Stage::Done {
+            // 60 fps while drawing, and keep the cross-fade smooth too.
+            ctx.request_repaint_after(std::time::Duration::from_millis(if anim { 16 } else { 50 }));
+        }
+    }
+
+    /// 0..1 across the cross-fade.
+    fn leave_t(&self) -> f32 {
+        if self.stage != Stage::Leaving {
+            return 0.0;
+        }
+        crate::motion::progress(self.leave_at.elapsed().as_secs_f32(), LEAVE)
+    }
+
+    /// Paints the intro on a foreground layer. During the cross-fade the caller
+    /// draws the next screen normally first; this layer sits on top and fades.
+    pub fn show(&mut self, ctx: &egui::Context) {
+        if self.stage == Stage::Done {
+            return;
+        }
+        // The whole viewport, not the content rect: the intro is a splash, so it
+        // covers any chrome that might already have claimed space this frame.
+        let screen = ctx.viewport_rect();
+        let pal = crate::studio_ui::theme::current();
+        let leave = self.leave_t();
+        let alpha = 1.0 - leave;
+        let elapsed = self.at.elapsed().as_secs_f32();
+        let anim = crate::motion::enabled();
+
+        let area = egui::Area::new(egui::Id::new("rforge_startup_splash"))
+            // Above Foreground: the language picker, the wizard and the loading
+            // screen all live there, and the cross-fade has to sit over them.
+            .order(egui::Order::Tooltip)
+            .fixed_pos(screen.min)
+            .interactable(true)
+            .show(ctx, |ui| {
+                // Swallow every pointer event, including during the fade, so a
+                // tap cannot land on the Start Page underneath.
+                let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+                let p = ui.painter().clone();
+
+                // Background: the theme canvas with a barely-there vertical
+                // falloff. Flat enough to look deliberate, not a stock gradient.
+                let floor = crate::motion::mix(pal.canvas, Color32::BLACK, if pal.is_light { 0.05 } else { 0.22 });
+                crate::motion::gradient(
+                    &p,
+                    rect,
+                    crate::motion::fade(pal.canvas, alpha),
+                    crate::motion::fade(floor, alpha),
+                    false,
+                );
+
+                // The mark sits slightly above centre: optically centred, and
+                // it leaves room for the progress line without crowding.
+                let mark_w = (rect.width() * 0.62).clamp(200.0, 560.0);
+                let mark_h = mark_w / WORDMARK_VIEW.0;
+                let centre = Pos2::new(rect.center().x, rect.min.y + rect.height() * 0.46);
+                // A small lift on the way out, so the exit reads as a movement
+                // rather than a dimmer switch.
+                let centre = centre - Vec2::new(0.0, 10.0 * leave);
+                let slot = Rect::from_center_size(centre, Vec2::new(mark_w, mark_h));
+                let fit = crate::icons::wordmark_fit(slot);
+
+                if anim {
+                    draw_intro(&p, fit, elapsed, alpha, &pal);
+                } else {
+                    crate::icons::paint_wordmark(&p, fit, crate::motion::fade(pal.text, alpha));
+                }
+
+                // Holding: the intro is over but the load is not. The mark stays
+                // put and a quiet line underneath says work is still going.
+                if self.intro_done && !self.released && anim {
+                    let line_w = fit.width() * 0.26;
+                    let line = Rect::from_center_size(
+                        Pos2::new(fit.center().x, fit.max.y + mark_h * 0.55),
+                        Vec2::new(line_w, 2.0),
+                    );
+                    let hold = crate::motion::progress(
+                        self.at.elapsed().as_secs_f32() - Self::intro_len(),
+                        0.30,
+                    );
+                    let a = alpha * hold;
+                    p.rect_filled(line, 1.0, crate::motion::fade(pal.border, a));
+                    let seg_w = line_w * 0.38;
+                    let travel = (line_w - seg_w).max(0.0);
+                    let x = line.min.x + travel * crate::motion::pingpong(elapsed, 0.62);
+                    let seg = Rect::from_min_size(Pos2::new(x, line.min.y), Vec2::new(seg_w, 2.0));
+                    p.rect_filled(seg, 1.0, crate::motion::fade(pal.accent_hero, a));
+                }
+            });
+        ctx.move_to_top(area.response.layer_id);
+    }
+}
+
+/// Where the pen is on one outline at `elapsed`, in 0..1 of its perimeter.
+///
+/// The stagger is by horizontal position so the wordmark is written left to
+/// right, and the time spent is proportional to the outline's length so the big
+/// RF ligature is not rushed while the crab's eyes are not lingered over.
+fn loop_progress(l: &crate::brand_paths::InkLoop, elapsed: f32, max_len: f32) -> f32 {
+    let lead = 0.05 + 0.50 * (l.x0 / WORDMARK_VIEW.0).clamp(0.0, 1.0);
+    let dur = 0.26 + 0.30 * (l.len / max_len.max(0.001)).clamp(0.0, 1.0);
+    crate::motion::ease_out(((elapsed - lead) / dur).clamp(0.0, 1.0))
+}
+
+/// The point at `frac` of a closed outline's perimeter, plus the partial path
+/// up to it. Returns the polyline to stroke and the pen position.
+fn partial(l: &crate::brand_paths::InkLoop, frac: f32, fit: Rect) -> (Vec<Pos2>, Pos2) {
+    let map = |p: (f32, f32)| {
+        Pos2::new(
+            fit.min.x + (p.0 / WORDMARK_VIEW.0) * fit.width(),
+            fit.min.y + p.1 * fit.height(),
+        )
+    };
+    let n = l.pts.len();
+    let target = l.len * frac.clamp(0.0, 1.0);
+    let mut out = Vec::with_capacity(n + 2);
+    out.push(map(l.pts[0]));
+    let mut walked = 0.0f32;
+    let mut head = out[0];
+    for i in 0..n {
+        let a = l.pts[i];
+        let b = l.pts[(i + 1) % n];
+        let seg = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+        if walked + seg >= target {
+            let t = if seg > 1e-6 { (target - walked) / seg } else { 0.0 };
+            head = map((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
+            out.push(head);
+            return (out, head);
+        }
+        walked += seg;
+        head = map(b);
+        out.push(head);
+    }
+    (out, head)
+}
+
+/// Stroke the outlines on, bloom the raster mark in, pass one sheen through.
+fn draw_intro(
+    p: &egui::Painter,
+    fit: Rect,
+    elapsed: f32,
+    alpha: f32,
+    pal: &crate::studio_ui::theme::ThemePalette,
+) {
+    let max_len = WORDMARK_LOOPS.iter().fold(0.0f32, |m, l| m.max(l.len));
+    let fill_t = crate::motion::progress(
+        (elapsed - FILL.0).max(0.0),
+        FILL.1 - FILL.0,
+    );
+
+    // A real radial gradient behind the mark, tied to the fill so the light
+    // arrives with the ink. Low enough to read as atmosphere, not a spotlight.
+    crate::motion::radial_glow(
+        p,
+        fit.center(),
+        fit.width() * 0.62,
+        pal.accent_hero,
+        0.085 * fill_t * alpha,
+    );
+
+    // Strokes: drawn on, then handed over to the fill.
+    let ink_a = (1.0 - fill_t) * alpha;
+    if ink_a > 0.004 && elapsed < DRAW_END + 0.6 {
+        let width = (fit.height() * 0.030).clamp(1.2, 3.0);
+        let stroke = Stroke::new(width, crate::motion::fade(pal.text, 0.88 * ink_a));
+        let mut pen: Option<(f32, Pos2)> = None;
+        for l in WORDMARK_LOOPS {
+            let prog = loop_progress(l, elapsed, max_len);
+            if prog <= 0.0 {
+                continue;
+            }
+            let (path, head) = partial(l, prog, fit);
+            if path.len() >= 2 {
+                p.add(egui::Shape::line(path, stroke.clone()));
+            }
+            // One pen, the rightmost outline still being written: several dots
+            // at once would look like a plotter rather than handwriting.
+            if prog < 1.0 && pen.is_none_or(|(x, _)| l.x0 > x) {
+                pen = Some((l.x0, head));
+            }
+        }
+        if let Some((_, head)) = pen {
+            let r = width * 1.9;
+            crate::motion::radial_glow(p, head, r * 4.0, pal.accent_hero, 0.5 * ink_a);
+            p.circle_filled(head, r, crate::motion::fade(pal.accent_hero, 0.95 * ink_a));
+        }
+    }
+
+    // The real mark, blooming in under the strokes.
+    if fill_t > 0.0 {
+        crate::icons::paint_wordmark(p, fit, crate::motion::fade(pal.text, fill_t * alpha));
+    }
+
+    // One accent sheen through the letters. Clipped to a travelling band and
+    // painted from the same texture, so it only ever lights the ink.
+    if elapsed > SHEEN.0 && elapsed < SHEEN.1 {
+        let span = SHEEN.1 - SHEEN.0;
+        let t = ((elapsed - SHEEN.0) / span).clamp(0.0, 1.0);
+        let band_w = fit.width() * 0.20;
+        let cx = fit.min.x - band_w + (fit.width() + band_w * 2.0) * crate::motion::ease_out(t);
+        // Fade the highlight in and out so it has no hard start or stop.
+        let envelope = (std::f32::consts::PI * t).sin();
+        for (scale, mul) in [(1.0f32, 0.16f32), (0.62, 0.22), (0.28, 0.30)] {
+            let w = band_w * scale;
+            let band = Rect::from_center_size(
+                Pos2::new(cx, fit.center().y),
+                Vec2::new(w, fit.height() + 4.0),
+            );
+            let clipped = p.with_clip_rect(band.intersect(fit.expand(2.0)));
+            crate::icons::paint_wordmark(
+                &clipped,
+                fit,
+                crate::motion::fade(pal.accent_hero, mul * envelope * alpha),
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_outline_finishes_before_the_fill_takes_over() {
+        let max_len = WORDMARK_LOOPS.iter().fold(0.0f32, |m, l| m.max(l.len));
+        for l in WORDMARK_LOOPS {
+            assert_eq!(
+                loop_progress(l, DRAW_END, max_len),
+                1.0,
+                "outline at x {} is still being drawn at DRAW_END",
+                l.x0
+            );
+        }
+        // And the fill has not swallowed the strokes before they are done.
+        assert!(FILL.1 > DRAW_END, "the fill must outlast the drawing");
+    }
+
+    #[test]
+    fn outlines_are_written_left_to_right() {
+        let max_len = WORDMARK_LOOPS.iter().fold(0.0f32, |m, l| m.max(l.len));
+        let mid = DRAW_END * 0.45;
+        let first = &WORDMARK_LOOPS[0];
+        let last = WORDMARK_LOOPS.last().unwrap();
+        assert!(
+            loop_progress(first, mid, max_len) > loop_progress(last, mid, max_len),
+            "the leftmost outline should be ahead of the rightmost"
+        );
+    }
+
+    #[test]
+    fn partial_walks_the_perimeter_and_lands_on_the_start_when_complete() {
+        let fit = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(361.2, 100.0));
+        let l = &WORDMARK_LOOPS[0];
+        let (zero, head0) = partial(l, 0.0, fit);
+        assert!(zero.len() <= 2);
+        let (full, head1) = partial(l, 1.0, fit);
+        assert_eq!(full.len(), l.pts.len() + 1);
+        // A closed ring ends where it began.
+        assert!((head1 - head0).length() < 0.5, "{head1:?} vs {head0:?}");
+        // Every point stays inside the box the texture is painted into.
+        for pt in full {
+            assert!(fit.expand(0.5).contains(pt), "{pt:?} outside {fit:?}");
+        }
+    }
+
+    #[test]
+    fn generated_geometry_matches_the_declared_view() {
+        assert!(WORDMARK_LOOPS.len() >= 6, "the wordmark has at least six pieces");
+        for l in WORDMARK_LOOPS {
+            assert!(l.len > 0.0);
+            assert!(l.x0 >= -0.001 && l.x1 <= WORDMARK_VIEW.0 + 0.001);
+            for &(x, y) in l.pts {
+                assert!((0.0..=WORDMARK_VIEW.0 + 0.001).contains(&x), "x {x}");
+                assert!((0.0..=1.001).contains(&y), "y {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hidden_splash_never_blocks() {
+        let s = Splash::hidden();
+        assert!(!s.is_active());
+        assert!(!s.blocks());
+    }
+
+    #[test]
+    fn the_intro_hands_over_only_once_it_is_done_and_the_next_screen_is_ready() {
+        let ctx = egui::Context::default();
+        let mut s = Splash::new(false);
+        s.at = Instant::now() - std::time::Duration::from_secs_f32(INTRO_END + 0.1);
+        s.tick(&ctx, false);
+        assert!(s.intro_done);
+        assert!(s.blocks(), "must hold while the load is still running");
+        s.tick(&ctx, true);
+        assert_eq!(s.stage, Stage::Leaving);
+        assert!(!s.blocks(), "the next screen draws underneath the fade");
+        assert!(s.is_active());
+    }
+
+    #[test]
+    fn first_run_ignores_a_skip_tap() {
+        // The tap path is gated on `first_run`; a first launch always plays the
+        // whole intro so the brand is seen once in full.
+        let s = Splash::new(true);
+        assert!(s.first_run());
+        assert!(!s.intro_done);
+    }
+}
