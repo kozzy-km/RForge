@@ -853,12 +853,15 @@ impl Editor {
                 // Rows that stop matching collapse out and new matches grow in,
                 // so filtering reads as motion instead of a flicker. The map is
                 // keyed by the same names `Painter::row` is called with.
-                let row_key = |r: &Row| -> &str {
+                // A named fn, not a closure: a closure's elided input and output
+                // lifetimes are independent, so returning a borrow of its
+                // argument does not type-check.
+                fn row_key(r: &Row) -> &str {
                     match r {
                         Row::Prop(n, _) => n,
                         Row::Frame(l, _) => l,
                     }
-                };
+                }
                 let matches = |r: &Row| -> bool {
                     filter.is_empty()
                         || match r {
