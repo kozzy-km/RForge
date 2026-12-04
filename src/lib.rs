@@ -58,6 +58,8 @@ pub mod start_fx;
 pub mod ui_bounds;
 pub mod exit_fx;
 pub mod layout_fx;
+pub mod panel_fx;
+pub mod top_cluster;
 /// The startup intro. Only Android shows it (see `App::frame`), but the module
 /// builds everywhere so its geometry and hand-over tests run in host CI.
 pub mod splash;

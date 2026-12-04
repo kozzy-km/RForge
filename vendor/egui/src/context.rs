@@ -270,6 +270,22 @@ pub struct UiSnapshot {
     widgets: Vec<WidgetRect>,
 }
 
+// rustudio: read a captured group's paint so a closing panel can be replayed
+// with its opacity falling instead of vanishing between two frames
+// (src/panel_fx.rs). The snapshot is already tessellated by
+// `end_ui_snapshot`, so these are borrows, not copies.
+impl UiSnapshot {
+    /// The layer the group was captured from.
+    pub fn layer(&self) -> LayerId {
+        self.layer
+    }
+
+    /// The group's paint, in draw order.
+    pub fn shapes(&self) -> &[ClippedShape] {
+        &self.shapes
+    }
+}
+
 /// What called [`Context::request_repaint`] or [`Context::request_discard`]?
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct RepaintCause {

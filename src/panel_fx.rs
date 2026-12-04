@@ -1,0 +1,357 @@
+//! Entrance and exit motion for the docked panels.
+//!
+//! The ribbon's Explorer / Properties / Output / Toolbox / Asset Manager
+//! buttons used to add and remove a dock leaf between two frames: the panel
+//! appeared at full opacity and vanished the same way, while the menus and
+//! floating windows around them faded. This gives the docked panels the same
+//! treatment.
+//!
+//! **Entrance** is an opacity ramp on the panel body: [`enter`] reports the
+//! progress and [`opacity`] turns it into a multiplier the caller applies before
+//! the panel draws. It costs nothing once settled and never moves a hit target.
+//!
+//! **Exit** keeps painting the panel for [`OUT`] seconds after it left the dock.
+//! Two sources, in order of preference:
+//!
+//! 1. The paint snapshot `src/panel_cache.rs` already keeps for an inactive
+//!    Explorer / Properties / Output. That is the panel's **real** last frame —
+//!    rows, text, icons — so it dissolves instead of being replaced by a grey
+//!    box. It is free: the snapshot exists anyway, and it is only read on close.
+//! 2. For a panel with no snapshot, its chrome (body, title strip, border) in the
+//!    current theme's colours. Three rects, no text layout and no font access.
+//!
+//! Ghosts are appended to the panel's own layer at the end of the frame, so they
+//! sit above the dock content that re-flowed into the gap and below every
+//! floating window.
+//!
+//! ## Cost
+//!
+//! Nothing is captured per frame for the exit: the snapshot is borrowed from the
+//! cache that already exists. `tick` only asks for frames while a ghost is
+//! alive, and with **Interface animations off** it keeps no state at all.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::time::Instant;
+
+use egui::epaint::ClippedShape;
+use egui::{Context, CornerRadius, LayerId, Rect, Stroke, StrokeKind, Ui, Vec2};
+
+/// How long a panel takes to appear.
+pub const IN: f32 = 0.24;
+/// How long a closed panel keeps drawing while it fades.
+pub const OUT: f32 = 0.20;
+/// Opacity at the first frame of the entrance, so it is a ramp and not a blink.
+const FLOOR: f32 = 0.10;
+/// Height of the title strip in the chrome fallback.
+const BAR_H: f32 = 24.0;
+
+/// Where a panel was drawn.
+#[derive(Clone, Copy)]
+struct Place {
+    rect: Rect,
+    layer: LayerId,
+}
+
+struct Ghost {
+    /// `None` means draw chrome from `place` instead of the panel's real paint.
+    shapes: Option<Vec<ClippedShape>>,
+    place: Place,
+    at: Instant,
+}
+
+#[derive(Default)]
+struct State {
+    /// When each panel first appeared, for the entrance ramp.
+    entered: HashMap<&'static str, Instant>,
+    /// Where each panel was last drawn.
+    places: HashMap<&'static str, Place>,
+    /// Panels drawn last frame, to tell a departure from a first appearance.
+    seen: HashSet<&'static str>,
+    /// Panels drawn this frame.
+    now: HashSet<&'static str>,
+    ghosts: Vec<Ghost>,
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::new(State::default());
+}
+
+/// The entrance progress for a panel, registering it as present this frame.
+///
+/// `key` is the panel's stable [`crate::app::Tab::key`]. The caller multiplies
+/// its `Ui` opacity by [`opacity`] with the result; `src/panel_cache.rs` uses
+/// [`entering`] to avoid replaying a full-opacity snapshot over the ramp.
+pub fn enter(ui: &Ui, key: &'static str) -> f32 {
+    let place = Place { rect: ui.max_rect(), layer: ui.layer_id() };
+    if !crate::motion::enabled() {
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            s.now.insert(key);
+            s.places.insert(key, place);
+        });
+        return 1.0;
+    }
+    let now = Instant::now();
+    let t = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.now.insert(key);
+        s.places.insert(key, place);
+        let at = *s.entered.entry(key).or_insert(now);
+        crate::motion::progress(at.elapsed().as_secs_f32(), IN)
+    });
+    if t < 1.0 {
+        // Time-driven, so it has to ask for its own frames (see docs/MOTION.md).
+        ui.ctx().request_repaint();
+    }
+    t
+}
+
+/// Opacity for an entrance progress, so a caller that applies it itself agrees
+/// with the ramp [`enter`] reports.
+pub fn opacity(t: f32) -> f32 {
+    FLOOR + (1.0 - FLOOR) * t.clamp(0.0, 1.0)
+}
+
+/// True while a panel is mid-entrance. The paint cache must not replay a
+/// full-opacity snapshot over a panel that is still fading in.
+pub fn entering(key: &'static str) -> bool {
+    STATE.with(|s| {
+        s.borrow()
+            .entered
+            .get(key)
+            .is_some_and(|at| crate::motion::settling(at.elapsed().as_secs_f32(), IN))
+    })
+}
+
+/// Forget a panel, so reopening it plays the ramp again.
+pub fn forget(key: &'static str) {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.entered.remove(key);
+        s.places.remove(key);
+        s.now.remove(key);
+        s.seen.remove(key);
+    });
+}
+
+/// Diff this frame's panels against the dock, fade the ones that left, and paint
+/// the ghosts. Call once per frame after the dock has drawn.
+///
+/// `live` is every tab key still in the dock: a panel that merely lost its tab
+/// group's focus is not closing and must keep its cache. `snapshot` hands over
+/// the paint `src/panel_cache.rs` had retained for a departing panel, if any.
+pub fn tick(
+    ctx: &Context,
+    live: &HashSet<&'static str>,
+    mut snapshot: impl FnMut(&'static str) -> Option<(LayerId, Vec<ClippedShape>)>,
+) {
+    if !crate::motion::enabled() {
+        STATE.with(|s| *s.borrow_mut() = State::default());
+        return;
+    }
+    let animating = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let at = Instant::now();
+        // Drawn last frame and no longer docked: closed. Anything still docked
+        // but not drawn (a background tab in its group) keeps cache and entrance.
+        let gone: Vec<&'static str> =
+            s.seen.iter().copied().filter(|key| !live.contains(key)).collect();
+        for key in gone {
+            let Some(mut place) = s.places.remove(&key) else { continue };
+            s.entered.remove(&key);
+            let shapes = snapshot(key).map(|(layer, shapes)| {
+                // Trust the snapshot's layer: that is where the panel drew.
+                place.layer = layer;
+                shapes
+            });
+            s.ghosts.push(Ghost { shapes, place, at });
+        }
+        // A panel that left the dock without ever being drawn has nothing to fade.
+        s.places.retain(|key, _| live.contains(key));
+        s.entered.retain(|key, _| live.contains(key));
+        s.seen = std::mem::take(&mut s.now);
+        s.ghosts.retain(|g| g.at.elapsed().as_secs_f32() < OUT);
+        if s.ghosts.is_empty() {
+            return false;
+        }
+        let pal = crate::studio_ui::theme::current();
+        // Collect first, then paint: `ctx.graphics_mut` takes the context lock,
+        // so nothing inside it may call back into the context.
+        let mut paint: Vec<(LayerId, Rect, egui::Shape)> = Vec::new();
+        for ghost in &s.ghosts {
+            let t = crate::motion::ease_out(ghost.at.elapsed().as_secs_f32() / OUT);
+            let a = 1.0 - t;
+            let r = ghost.place.rect;
+            match &ghost.shapes {
+                Some(shapes) => {
+                    for cs in shapes {
+                        let mut shape = cs.shape.clone();
+                        crate::exit_fx::fade_shape(&mut shape, a);
+                        paint.push((ghost.place.layer, cs.clip_rect, shape));
+                    }
+                }
+                None => {
+                    let radius = CornerRadius::same(4);
+                    paint.push((
+                        ghost.place.layer,
+                        r,
+                        egui::Shape::rect_filled(r, radius, crate::motion::fade(pal.panel, a)),
+                    ));
+                    let bar = Rect::from_min_size(r.min, Vec2::new(r.width(), BAR_H.min(r.height())));
+                    paint.push((
+                        ghost.place.layer,
+                        r,
+                        egui::Shape::rect_filled(bar, radius, crate::motion::fade(pal.bar, a)),
+                    ));
+                    paint.push((
+                        ghost.place.layer,
+                        r,
+                        egui::Shape::rect_stroke(
+                            r,
+                            radius,
+                            Stroke::new(1.0, crate::motion::fade(pal.border, a)),
+                            StrokeKind::Inside,
+                        ),
+                    ));
+                }
+            }
+        }
+        ctx.graphics_mut(|g| {
+            for (layer, clip, shape) in paint {
+                g.entry(layer).add(clip, shape);
+            }
+        });
+        true
+    });
+    if animating {
+        ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Color32, Pos2};
+
+    fn ctx() -> Context {
+        Context::default()
+    }
+
+    fn live(keys: &[&'static str]) -> HashSet<&'static str> {
+        keys.iter().copied().collect()
+    }
+
+    fn reset() {
+        STATE.with(|s| *s.borrow_mut() = State::default());
+    }
+
+    #[test]
+    fn a_panel_fades_in_rather_than_appearing_whole() {
+        let _pin = crate::motion::test_support::pin(true);
+        let c = ctx();
+        reset();
+        c.run_ui(egui::RawInput::default(), |ui| {
+            let t = enter(ui, "explorer");
+            assert!(t < 1.0, "the first frame must not be fully opaque, got {t}");
+            assert!(entering("explorer"));
+        })
+        .drop_without_applying_deltas();
+        reset();
+    }
+
+    #[test]
+    fn motion_off_is_immediate_and_keeps_no_state() {
+        let _pin = crate::motion::test_support::pin(false);
+        let c = ctx();
+        reset();
+        c.run_ui(egui::RawInput::default(), |ui| {
+            assert_eq!(enter(ui, "output"), 1.0);
+        })
+        .drop_without_applying_deltas();
+        tick(&c, &live(&[]), |_| None);
+        STATE.with(|s| {
+            let s = s.borrow();
+            assert!(s.entered.is_empty());
+            assert!(s.ghosts.is_empty());
+        });
+        reset();
+    }
+
+    #[test]
+    fn a_background_tab_is_not_treated_as_closed() {
+        let _pin = crate::motion::test_support::pin(true);
+        let c = ctx();
+        reset();
+        // Drawn once, then not drawn — but still docked, so it is a tab switch.
+        c.run_ui(egui::RawInput::default(), |ui| {
+            enter(ui, "toolbox");
+        })
+        .drop_without_applying_deltas();
+        tick(&c, &live(&["toolbox"]), |_| panic!("a docked panel must keep its cache"));
+        STATE.with(|s| assert!(s.borrow().ghosts.is_empty(), "no ghost for a tab switch"));
+        reset();
+    }
+
+    #[test]
+    fn a_closed_panel_gets_one_ghost_and_then_stops() {
+        let _pin = crate::motion::test_support::pin(true);
+        let c = ctx();
+        reset();
+        c.run_ui(egui::RawInput::default(), |ui| {
+            enter(ui, "asset_manager");
+        })
+        .drop_without_applying_deltas();
+        // One tick with the panel still docked commits it as "seen"; the next
+        // one, with it gone from the dock, is what closes it.
+        tick(&c, &live(&["asset_manager"]), |_| None);
+        tick(&c, &live(&[]), |_| None);
+        STATE.with(|s| assert_eq!(s.borrow().ghosts.len(), 1));
+        // Past the exit it is gone, and the record does not leak.
+        STATE.with(|s| {
+            s.borrow_mut().ghosts[0].at =
+                Instant::now() - std::time::Duration::from_secs_f32(OUT + 0.05);
+        });
+        tick(&c, &live(&[]), |_| None);
+        STATE.with(|s| {
+            let s = s.borrow();
+            assert!(s.ghosts.is_empty());
+            assert!(s.places.is_empty());
+        });
+        reset();
+    }
+
+    #[test]
+    fn the_real_snapshot_is_preferred_over_chrome() {
+        let _pin = crate::motion::test_support::pin(true);
+        let c = ctx();
+        reset();
+        let mut layer = None;
+        c.run_ui(egui::RawInput::default(), |ui| {
+            enter(ui, "explorer");
+            layer = Some(ui.layer_id());
+        })
+        .drop_without_applying_deltas();
+        let layer = layer.expect("the panel drew a layer");
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::splat(8.0));
+        let shape = ClippedShape { clip_rect: rect, shape: egui::Shape::rect_filled(rect, 0.0, Color32::WHITE) };
+        tick(&c, &live(&["explorer"]), |_| None);
+        // `FnMut`, so the shape is cloned rather than moved out of the capture.
+        tick(&c, &live(&[]), |key| {
+            assert_eq!(key, "explorer");
+            Some((layer, vec![shape.clone()]))
+        });
+        STATE.with(|s| {
+            let s = s.borrow();
+            assert_eq!(s.ghosts.len(), 1);
+            assert!(s.ghosts[0].shapes.is_some(), "the panel's own paint must be used");
+        });
+        reset();
+    }
+
+    #[test]
+    fn the_exit_is_shorter_than_the_entrance() {
+        assert!(OUT < IN, "leaving should feel decisive");
+        assert!(OUT > 0.1, "too short to read as motion");
+    }
+}

@@ -756,18 +756,12 @@ impl Editor {
         let m = crate::start_fx::begin(&ctx);
         let compact = m.compact;
         let nav_width = m.nav_w;
-        egui::Panel::top("start_top")
-            .exact_size(m.top_h)
-            .show_separator_line(false)
-            .frame(egui::Frame::new().fill(theme::current().start_sidebar).inner_margin(egui::Margin::symmetric(16, 0)))
-            .show(ui, |ui| {
-                self.start_top(ui, &mut todo);
-                let r = ui.max_rect();
-                ui.painter().line_segment(
-                    [Pos2::new(r.min.x - 16.0, r.max.y), Pos2::new(r.max.x + 16.0, r.max.y)],
-                    Stroke::new(1.0, theme::current().border),
-                );
-            });
+        // No top bar. It used to carry the wordmark, the account pill, Settings
+        // and the search field across the whole width, which read as a toolbar
+        // bolted onto a launcher. The rail now runs the full height: the
+        // product lockup and the search moved into the content header, the
+        // account and Settings moved to the foot of the rail, and the version
+        // to the far end of the bottom bar.
         egui::Panel::left("start_nav")
             .exact_size(nav_width)
             .resizable(false)
@@ -868,7 +862,7 @@ impl Editor {
                     self.ui.recent.retain(|r| *r != p);
                     crate::studio_ui::save_recent(&self.ui);
                 }
-                Do::Account => self.game.account.open = true,
+                Do::Account => self.game.account.open = !self.game.account.open,
                 Do::Settings => self.ui.studio_settings.open_at("rustudio", false),
                 Do::Copy(s) => ctx.copy_text(s),
                 Do::ShareFile(p) => {
@@ -887,52 +881,163 @@ impl Editor {
         true
     }
 
-    fn start_top(&mut self, ui: &mut egui::Ui, todo: &mut Vec<Do>) {
-        ui.horizontal_centered(|ui| {
-            crate::icons::monogram(ui, 26.0);
-            ui.add_space(6.0);
-            ui.label(RichText::new("RForge").size(17.0).strong().color(theme::current().text));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = if self.game.account.signed_in() {
-                    self.game
-                        .account
-                        .profile()
-                        .map(|p| format!("@{}", p.name))
-                        .unwrap_or_else(|| {
-                            let raw = self.game.account.status_short();
-                            let s = raw.trim_start_matches("Roblox: ").trim();
-                            if s.starts_with('@') { s.to_string() } else { format!("@{s}") }
-                        })
-                } else {
-                    "Sign in".to_string()
-                };
-                if top_pill_button(ui, None, &label, true)
-                    .on_hover_text("Roblox account")
-                    .clicked()
-                {
-                    todo.push(Do::Account);
-                }
-                ui.add_space(8.0);
-                if top_pill_button(ui, Some("settings"), "Settings", true)
-                    .on_hover_text("Studio Settings (Graphics API, Quality, UI Scale)")
-                    .clicked()
-                {
-                    todo.push(Do::Settings);
-                }
-                ui.add_space(10.0);
-                let search_w = (ui.available_width() - 12.0).clamp(115.0, 260.0);
-                rounded_icon_input(
-                    ui,
-                    "start_search_input",
-                    &mut self.start.search,
-                    "search",
-                    "Search",
-                    search_w,
-                    32.0,
-                    true,
+    /// The content header: the product lockup (it used to sit in the top bar),
+    /// a one-line description, and the search field. On a narrow screen the
+    /// search drops to its own row instead of squeezing the name.
+    fn start_brand_header(&mut self, ui: &mut egui::Ui, todo: &mut Vec<Do>) {
+        let m = crate::start_fx::metrics();
+        let pal = theme::current();
+        let avail = ui.available_width();
+        let logo = 30.0 * m.scale;
+        let name_font = egui::FontId::proportional(m.title);
+        let name_w = ui
+            .painter()
+            .layout_no_wrap("RForge".into(), name_font.clone(), pal.text)
+            .size()
+            .x;
+        let brand_w = logo + 10.0 + name_w;
+        let search_w = (avail - brand_w - 44.0 - 24.0).min(280.0);
+        let stacked = search_w < 130.0;
+
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            crate::icons::monogram(ui, logo);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(RichText::new("RForge").size(m.title).strong().color(pal.text));
+                ui.label(
+                    RichText::new(rustudio_core::i18n::t("Create, open and share your places"))
+                        .size(m.small)
+                        .color(pal.text_dim),
                 );
             });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let busy = self.start.busy() || self.cloud.busy();
+                if square_icon_button(ui, "refresh", 34.0, !busy)
+                    .on_hover_text(rustudio_core::i18n::t("Refresh"))
+                    .clicked()
+                {
+                    todo.push(Do::Refresh);
+                }
+                if busy {
+                    ui.spinner();
+                }
+                if !stacked {
+                    rounded_icon_input(
+                        ui,
+                        "start_search_input",
+                        &mut self.start.search,
+                        "search",
+                        "Search",
+                        search_w.max(130.0),
+                        34.0,
+                        true,
+                    );
+                }
+            });
         });
+        if stacked {
+            ui.add_space(8.0);
+            let w = ui.available_width();
+            rounded_icon_input(
+                ui,
+                "start_search_input",
+                &mut self.start.search,
+                "search",
+                "Search",
+                w,
+                34.0,
+                true,
+            );
+        }
+    }
+
+    /// The foot of the rail: who is signed in, and Settings beside it. Both used
+    /// to be pills in the top-right corner, far from everything they act on.
+    fn start_account_footer(&mut self, ui: &mut egui::Ui, todo: &mut Vec<Do>) {
+        let m = crate::start_fx::metrics();
+        let pal = theme::current();
+        let h = 46.0 * m.scale;
+        let w = ui.available_width();
+        let gear = 32.0 * m.scale;
+        let card_w = (w - gear - 6.0).max(60.0);
+        let row = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, h), Sense::click());
+            let hov = crate::motion::hover(ui.ctx(), resp.id.with("hov"), resp.hovered());
+            let p = ui.painter().clone();
+            p.rect_filled(
+                r,
+                CornerRadius::same(10),
+                crate::motion::mix(pal.start_card, pal.start_card_hover, hov),
+            );
+            p.rect_stroke(
+                r,
+                CornerRadius::same(10),
+                Stroke::new(1.0, crate::motion::mix(pal.border, pal.border_strong, hov)),
+                egui::StrokeKind::Inside,
+            );
+            let side = 28.0 * m.scale;
+            let head = Rect::from_center_size(Pos2::new(r.min.x + 10.0 + side * 0.5, r.center().y), Vec2::splat(side));
+            let signed = self.game.account.signed_in();
+            let profile = self.game.account.profile().cloned();
+            match (&profile, signed) {
+                (Some(pr), true) => self.game.account.paint_head(ui, head, pr.id, &pr.name),
+                _ => {
+                    p.circle_filled(head.center(), side * 0.5, pal.pill_bg);
+                    rustudio_engine::ti::paint(&p, head.shrink(side * 0.24), "user", pal.text_muted);
+                }
+            }
+            let tx = head.max.x + 9.0;
+            let tw = (r.max.x - tx - 8.0).max(20.0);
+            let name_font = egui::FontId::proportional(12.5 * m.scale);
+            let sub_font = egui::FontId::proportional(m.small);
+            let (name, sub) = match (&profile, signed) {
+                (Some(pr), true) => (
+                    if pr.display_name.is_empty() { pr.name.clone() } else { pr.display_name.clone() },
+                    format!("@{}", pr.name),
+                ),
+                _ => (
+                    rustudio_core::i18n::t("Sign in").into_owned(),
+                    rustudio_core::i18n::t("Working offline").into_owned(),
+                ),
+            };
+            p.text(
+                Pos2::new(tx, r.center().y - 8.0 * m.scale),
+                egui::Align2::LEFT_CENTER,
+                elide(&p, &name, &name_font, tw),
+                name_font,
+                pal.text,
+            );
+            p.text(
+                Pos2::new(tx, r.center().y + 8.0 * m.scale),
+                egui::Align2::LEFT_CENTER,
+                elide(&p, &sub, &sub_font, tw),
+                sub_font,
+                pal.text_dim,
+            );
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let resp = resp.on_hover_text(rustudio_core::i18n::t("Roblox account"));
+            if resp.clicked() {
+                todo.push(Do::Account);
+            }
+            // Anchors the account dialog to this button rather than the corner
+            // of the screen (src/account_ui.rs).
+            self.ui_rects.insert("account", r);
+            if square_icon_button(ui, "settings", gear, true)
+                .on_hover_text(rustudio_core::i18n::t("Settings"))
+                .clicked()
+            {
+                todo.push(Do::Settings);
+            }
+        });
+        // The rule is placed from the row's own rect: in a bottom-up layout the
+        // cursor's top is the top of the whole rail, not of this row.
+        let r = row.response.rect;
+        ui.painter().hline(r.x_range(), r.min.y - 9.0, Stroke::new(1.0, pal.divider));
     }
 
     fn start_nav(&mut self, ui: &mut egui::Ui, todo: &mut Vec<Do>) {
@@ -990,8 +1095,9 @@ impl Editor {
                 }
             }
         }
-        let scroll_h = (ui.available_height() - 28.0).max(40.0);
         let m = crate::start_fx::metrics();
+        // Room for the account card and Settings at the foot of the rail.
+        let scroll_h = (ui.available_height() - 62.0 * m.scale).max(40.0);
         // The active row's rect, so the highlight can travel to it after the
         // rows are laid out rather than being painted per row.
         let mut active_rect: Option<Rect> = None;
@@ -1080,14 +1186,8 @@ impl Editor {
                 crate::start_fx::nav_pill(ui.ctx(), active_rect);
             });
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(format!("RForge {}", env!("CARGO_PKG_VERSION")))
-                        .size(11.5)
-                        .color(theme::current().text_dim),
-                );
-            });
+            ui.add_space(2.0);
+            self.start_account_footer(ui, todo);
         });
     }
 
@@ -1130,21 +1230,7 @@ impl Editor {
                     }),
             )
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(rustudio_core::i18n::t("Home")).size(24.0).strong().color(theme::current().text));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if top_pill_button(ui, Some("refresh"), "Refresh", !self.start.busy()).clicked() {
-                            todo.push(Do::Refresh);
-                        }
-                        if self.start.busy() || self.cloud.busy() {
-                            ui.add_space(6.0);
-                            ui.spinner();
-                            if self.cloud.busy() {
-                                ui.label(RichText::new(rustudio_core::i18n::t("Opening…")).color(theme::current().text_muted));
-                            }
-                        }
-                    });
-                });
+                self.start_brand_header(ui, todo);
                 if let Some(e) = self.cloud.open_error.clone().or(self.start.url_error.clone()) {
                     ui.add_space(8.0);
                     egui::Frame::new()
@@ -1174,9 +1260,15 @@ impl Editor {
     fn start_url_row(&mut self, ui: &mut egui::Ui, compact: bool, todo: &mut Vec<Do>) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            let prompt = if compact { rustudio_core::i18n::t("Place ID / URL:") } else { rustudio_core::i18n::t("Open by place ID or URL:") };
-            ui.label(RichText::new(prompt).size(13.5).color(theme::current().text));
-            let input_w = (ui.available_width() - 88.0).clamp(130.0, 340.0);
+            // The version lives here now, at the far right of the bottom bar,
+            // out of the way but always findable. Its width is reserved before
+            // the input is sized so the row never overflows.
+            let ver_w = 62.0;
+            if ui.available_width() >= 430.0 {
+                let prompt = if compact { rustudio_core::i18n::t("Place ID / URL:") } else { rustudio_core::i18n::t("Open by place ID or URL:") };
+                ui.label(RichText::new(prompt).size(13.5).color(theme::current().text));
+            }
+            let input_w = (ui.available_width() - 68.0 - ver_w - 30.0).clamp(96.0, 340.0);
             let r = rounded_icon_input(
                 ui,
                 "start_url_input",
@@ -1196,6 +1288,14 @@ impl Editor {
                     Err(e) => self.start.url_error = Some(e),
                 }
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                        .size(11.5)
+                        .color(theme::current().text_dim),
+                )
+                .on_hover_text(format!("RForge {}", env!("CARGO_PKG_VERSION")));
+            });
         });
     }
 
@@ -1957,31 +2057,28 @@ fn ago(now: u64, then: u64) -> String {
 
 /// Lays `n` cards out in rows that fill the width.
 /// Cards per row at the current width.
-fn top_pill_button(ui: &mut egui::Ui, icon: Option<&str>, label: &str, enabled: bool) -> egui::Response {
-    let label_cow = rustudio_core::i18n::t(label);
-    let label = label_cow.as_ref();
-    let font = egui::FontId::proportional(13.0);
-    let text_w = ui.painter().layout_no_wrap(label.to_string(), font.clone(), theme::current().text).size().x;
-    let icon_w = if icon.is_some() { 20.0 } else { 0.0 };
-    let w = (text_w + icon_w + 24.0).max(58.0);
+/// A compact, icon-only square button. The Start Page's chrome uses these so a
+/// control costs the same width whatever the language does to its label.
+fn square_icon_button(ui: &mut egui::Ui, icon: &str, side: f32, enabled: bool) -> egui::Response {
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 32.0), sense);
-    let hov = enabled && resp.hovered();
-    let fill = if hov { theme::current().pill_hover } else { theme::current().pill_bg };
-    let border = if hov { theme::current().border_strong } else { theme::current().border };
-    let p = ui.painter();
-    p.rect_filled(r, CornerRadius::same(8), fill);
-    p.rect_stroke(r, CornerRadius::same(8), Stroke::new(1.0, border), egui::StrokeKind::Inside);
-    let text_col = if enabled { theme::current().text } else { theme::current().text_dim };
-    let total_w = text_w + icon_w;
-    let mut x = r.center().x - total_w * 0.5;
-    if let Some(name) = icon {
-        let ir = Rect::from_center_size(Pos2::new(x + 7.5, r.center().y), Vec2::splat(15.0));
-        rustudio_engine::ti::paint(p, ir, name, if enabled { theme::current().text_muted } else { theme::current().text_dim });
-        x += icon_w;
-    }
-    p.text(Pos2::new(x, r.center().y), egui::Align2::LEFT_CENTER, label, font, text_col);
-    if hov {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(side), sense);
+    let pal = theme::current();
+    let hov = crate::motion::hover(ui.ctx(), resp.id.with("hov"), enabled && resp.hovered());
+    let p = ui.painter().clone();
+    p.rect_filled(r, CornerRadius::same(9), crate::motion::mix(pal.pill_bg, pal.pill_hover, hov));
+    p.rect_stroke(
+        r,
+        CornerRadius::same(9),
+        Stroke::new(1.0, crate::motion::mix(pal.border, pal.border_strong, hov)),
+        egui::StrokeKind::Inside,
+    );
+    rustudio_engine::ti::paint(
+        &p,
+        r.shrink(side * 0.26),
+        icon,
+        if enabled { crate::motion::mix(pal.text_muted, pal.text, hov) } else { pal.text_dim },
+    );
+    if enabled && resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp

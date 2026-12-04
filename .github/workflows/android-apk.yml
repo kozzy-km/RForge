@@ -204,10 +204,24 @@ jobs:
           cargo test --locked --lib exit_fx:: 2>&1 | tee /tmp/exit-fx.log
           cargo test --locked --lib layout_fx:: 2>&1 | tee /tmp/layout-fx.log
           cargo test --locked --lib mobile_windows::tests::exit_geometry 2>&1 | tee /tmp/mobile-windows.log
+          cargo test --locked --lib panel_fx:: 2>&1 | tee /tmp/panel-fx.log
+      # The top-row cluster's width plan is pure arithmetic, so the "nothing
+      # overlaps at any scale" rule is tested rather than eyeballed on a device.
+      - name: Top cluster and theme choice unit tests
+        run: |
+          set -o pipefail
+          if ! cargo test --locked --lib top_cluster:: 2>&1 | tee /tmp/top-cluster.log; then
+            python3 tools/ci/annotate-errors.py /tmp/top-cluster.log
+            exit 1
+          fi
+          if ! cargo test --locked --lib theme::tests::dark_is_not_offered 2>&1 | tee /tmp/theme-choice.log; then
+            python3 tools/ci/annotate-errors.py /tmp/theme-choice.log
+            exit 1
+          fi
       - name: Annotate window/list motion failures
         if: failure()
         run: |
-          for log in /tmp/window-fx.log /tmp/list-fx.log /tmp/start-fx.log /tmp/ui-bounds.log /tmp/exit-fx.log /tmp/layout-fx.log /tmp/mobile-windows.log; do
+          for log in /tmp/window-fx.log /tmp/list-fx.log /tmp/start-fx.log /tmp/ui-bounds.log /tmp/exit-fx.log /tmp/layout-fx.log /tmp/mobile-windows.log /tmp/panel-fx.log; do
             [ -f "$log" ] || continue
             python3 - "$log" <<'PYEOF'
           import re, sys

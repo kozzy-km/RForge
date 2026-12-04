@@ -104,7 +104,11 @@ impl Editor {
         };
         let editing_text =
             focus.is_some_and(|id| egui::text_edit::TextEditState::load(&ctx, id).is_some());
-        if !editing_text && self.panel_inactive(&ctx, area, tab) {
+        // A panel mid-entrance must not be replayed at full opacity: the
+        // snapshot holds the shapes as they were captured, with no opacity
+        // applied (src/panel_fx.rs).
+        let entering = crate::panel_fx::entering(tab.key());
+        if !entering && !editing_text && self.panel_inactive(&ctx, area, tab) {
             let fonts = Fonts::current(&ctx);
             if let Some(panel) = saved.as_mut() {
                 if panel.geometry == geometry
@@ -137,6 +141,24 @@ impl Editor {
         } else {
             draw(self, ui);
         }
+    }
+
+    /// Hands a departing panel's retained paint to the exit fader, so a closed
+    /// Explorer / Properties / Output dissolves with its real last frame instead
+    /// of a grey stand-in. Returns `None` for a panel with no snapshot; the
+    /// caller falls back to chrome. Called only when a panel left the dock.
+    pub(crate) fn take_panel_paint(
+        &mut self,
+        key: &str,
+    ) -> Option<(egui::LayerId, Vec<egui::epaint::ClippedShape>)> {
+        let slot = match key {
+            "explorer" => &mut self.panel_cache.explorer,
+            "properties" => &mut self.panel_cache.properties,
+            "output" => &mut self.panel_cache.output,
+            _ => return None,
+        };
+        let panel = slot.take()?;
+        Some((panel.paint.layer(), panel.paint.shapes().to_vec()))
     }
 
     fn panel_inactive(&self, ctx: &Context, area: Rect, tab: Tab) -> bool {

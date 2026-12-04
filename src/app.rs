@@ -433,8 +433,8 @@ pub struct RustudioApp {
     /// First-launch language picker (src/language_picker.rs): shown once before
     /// the Bootstrapper / Start Page until a language is chosen.
     language_picker: crate::language_picker::LanguagePicker,
-    /// First-launch setup wizard (src/welcome.rs): a floating three-step window
-    /// shown after the Bootstrapper finishes, before the Start Page.
+    /// First-launch setup wizard (src/welcome.rs): a full-screen four-step
+    /// setup shown after the Bootstrapper finishes, before the Start Page.
     welcome: crate::welcome::Welcome,
     changelog_screen: crate::changelog_screen::ChangelogScreen,
     crash_dialog: crate::crash_dialog::CrashDialogState,
@@ -4576,6 +4576,19 @@ impl TabViewer for Viewer<'_> {
             Tab::Script(_) => "script_editor",
             _ => "other_tab",
         });
+        // Panels fade in when the ribbon opens them and fade out when it closes
+        // them (src/panel_fx.rs). The 3D view and the document tabs are excluded:
+        // they are the workspace, not a panel, and re-fading the viewport on
+        // every layout change would read as a flicker.
+        let ramp = if matches!(tab, Tab::Viewport | Tab::Subplace(_) | Tab::Script(_)) {
+            1.0
+        } else {
+            crate::panel_fx::enter(ui, tab.key())
+        };
+        let base_opacity = ui.opacity();
+        if ramp < 1.0 {
+            ui.set_opacity(base_opacity * crate::panel_fx::opacity(ramp));
+        }
         match tab {
             Tab::Viewport => {
                 if self.ed.game.play_status().is_none() && self.ed.pending_place_tab_switch.is_none() {
@@ -4627,6 +4640,9 @@ impl TabViewer for Viewer<'_> {
                     self.ed.script_tab_ui(ui, *r);
                 }
             },
+        }
+        if ramp < 1.0 {
+            ui.set_opacity(base_opacity);
         }
     }
 
@@ -5874,6 +5890,39 @@ impl RustudioApp {
             self.watchdog.complete();
             return;
         }
+        // First-launch setup owns the whole screen. It runs *instead of* the
+        // Start Page rather than on top of it: laying out and painting a page
+        // nobody can see behind an opaque surface is a full frame of wasted
+        // work every frame, on the one screen where a phone is already warm
+        // from the asset download.
+        if self.welcome.is_active() {
+            let status = crate::welcome::AccountStatus {
+                signed_in: ed.game.account.signed_in(),
+                busy: ed.game.account.busy(),
+                dialog_open: ed.game.account.open,
+            };
+            if self.welcome.show(&ctx, status) == crate::welcome::WelcomeAction::SignIn {
+                ed.game.account.open = true;
+                ed.game.account.adding = true;
+            }
+            // The real Roblox login lives in the account dialog; the wizard
+            // drops a layer while it is open so the dialog is on top.
+            ed.account_window(&ctx);
+            ed.sync_orientation(false);
+            if ed.game.account.busy() {
+                // A login in flight is a network wait, not an animation: poll
+                // it, do not spin a 60 fps loop on the battery.
+                ctx.request_repaint_after(std::time::Duration::from_millis(120));
+            }
+            #[cfg(target_os = "android")]
+            {
+                crate::android::clipboard::after_frame(&ctx);
+                self.text_menu.end_frame(&ctx);
+                self.keyboard.end_frame(&ctx, false, false);
+            }
+            self.watchdog.complete();
+            return;
+        }
         // The Start Page replaces the editor's chrome until something opens.
         if ed.start_page_ui(ui) {
             ed.sync_orientation(false);
@@ -5893,11 +5942,6 @@ impl RustudioApp {
             if ed.game.account.busy() || ed.game.assets.busy() {
                 ctx.request_repaint();
             }
-            // First-launch setup wizard, floating over the Start Page. Its
-            // backdrop swallows pointer events, so nothing behind it is reachable.
-            if self.welcome.is_active() {
-                self.welcome.show(&ctx);
-            }
             #[cfg(target_os = "android")]
             {
                 crate::android::clipboard::after_frame(&ctx);
@@ -5906,11 +5950,6 @@ impl RustudioApp {
             }
             self.watchdog.complete();
             return;
-        }
-        // A place was already open (e.g. launched with a file), so there is no
-        // Start Page to float over: show the wizard as a modal instead.
-        if self.welcome.is_active() {
-            self.welcome.show(&ctx);
         }
         let is_harness = ed.harness.run.screenshot.is_some()
             || ed.harness.selftest.is_some()
@@ -6864,6 +6903,11 @@ impl RustudioApp {
         // out the ones that closed this frame (src/exit_fx.rs). This is what
         // gives the menus, combo boxes and dialogs the same exit the tool
         // windows have, without a change at each of their call sites.
+        // Docked panels that left the dock this frame dissolve with their real
+        // last paint when the panel cache had one (src/panel_fx.rs).
+        let live: std::collections::HashSet<&'static str> =
+            self.dock.iter_all_tabs().map(|(_, tab)| tab.key()).collect();
+        crate::panel_fx::tick(&ctx, &live, |key| self.ed.take_panel_paint(key));
         crate::exit_fx::tick(&ctx);
         self.watchdog.complete();
     }

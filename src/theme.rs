@@ -710,7 +710,9 @@ pub fn is_light() -> bool {
     state().read().unwrap().palette.is_light
 }
 
-/// Returns the active theme identifier (`"creator"`, `"studio"`, `"dark"`, `"light"`, `"christmas"`, or imported theme ID).
+/// Returns the active theme identifier (`"creator"`, `"studio"`, `"light"`,
+/// `"christmas"`, or an imported theme ID). `"dark"` is still resolvable as an
+/// XML `base`, but it is no longer offered in any chooser.
 pub fn active_id() -> String {
     state().read().unwrap().active_id.clone()
 }
@@ -778,9 +780,29 @@ pub fn init_from_settings() {
         s.loaded_dir = true;
     }
     let saved = rustudio_core::rustudio_settings::active_theme();
+    // `Dark` left the built-in list. Someone who had it selected lands on
+    // Creator — the default, and the closest look — instead of a theme they can
+    // no longer see or switch back to. Persisted so it happens once.
+    if saved.trim().eq_ignore_ascii_case("dark") {
+        let _ = set_active_internal("creator", true);
+        return;
+    }
     if !set_active_internal(&saved, false) {
         let _ = set_active_internal("creator", false);
     }
+}
+
+/// The built-in themes a chooser may offer, in order, with the default first.
+///
+/// One list for every chooser (the setup wizard and Settings → Themes), so a
+/// theme cannot appear in one and be missing from the other. Christmas joins
+/// only in season. `Dark` is deliberately absent — see [`init_from_settings`].
+pub fn builtin_chooser_ids() -> Vec<&'static str> {
+    let mut v = vec!["creator", "studio", "light"];
+    if is_christmas_season() {
+        v.push("christmas");
+    }
+    v
 }
 
 // ------------------------------------------------------------------ egui & egui_dock Styling
@@ -1829,5 +1851,14 @@ mod tests {
         assert!(!rustudio_engine::theme::current().is_light);
 
         let _ = set_active_internal(&prev, false);
+    }
+
+    #[test]
+    fn dark_is_not_offered_and_creator_is_the_default() {
+        let ids = builtin_chooser_ids();
+        assert_eq!(ids.first(), Some(&"creator"));
+        assert!(!ids.contains(&"dark"), "Dark left the built-in list");
+        // Still resolvable, because imported XML themes may use base="dark".
+        assert!(palette_for_id("dark", &[]).is_some());
     }
 }
