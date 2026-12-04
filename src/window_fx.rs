@@ -40,6 +40,9 @@ struct State {
     base: Option<Pos2>,
     /// When this key was last asked about, so abandoned entries can be dropped.
     seen_at: Instant,
+    /// The window's own egui id, remembered from the response so the next frame
+    /// can tell whether a finger is dragging it.
+    drag_id: Option<Id>,
 }
 
 thread_local! {
@@ -62,7 +65,7 @@ pub enum Phase {
 /// Exposed separately from [`show`] because the Area-based popups (Insert
 /// Object, the colour pickers) drive their own geometry and only need the
 /// timing.
-pub fn phase(ctx: &Context, key: impl std::hash::Hash, live: bool) -> (Phase, f32) {
+pub fn phase(ctx: &Context, key: impl egui::AsId, live: bool) -> (Phase, f32) {
     let id = Id::new(("rforge_window_fx", key));
     let now = Instant::now();
     let anim = crate::motion::enabled();
@@ -79,6 +82,7 @@ pub fn phase(ctx: &Context, key: impl std::hash::Hash, live: bool) -> (Phase, f3
                 closing_at: None,
                 base: None,
                 seen_at: now,
+                drag_id: None,
             });
             if s.closing_at.take().is_some() {
                 // Reopened mid-fade: start the entrance again from scratch.
@@ -120,7 +124,13 @@ pub fn opacity(phase: Phase, t: f32) -> f32 {
 /// The animation offset for a window this frame, given its un-offset position.
 /// `None` while the window is being dragged, so the motion never fights a finger.
 fn offset(ctx: &Context, id: Id, phase: Phase, t: f32) -> f32 {
-    if ctx.is_being_dragged(id) {
+    let dragging = STATES.with(|c| {
+        c.borrow()
+            .get(&id)
+            .and_then(|s| s.drag_id)
+            .is_some_and(|wid| ctx.is_being_dragged(wid))
+    });
+    if dragging {
         return 0.0;
     }
     match phase {
@@ -137,7 +147,7 @@ fn offset(ctx: &Context, id: Id, phase: Phase, t: f32) -> f32 {
 /// is genuinely gone.
 pub fn show<R>(
     ctx: &Context,
-    key: impl std::hash::Hash + Copy,
+    key: impl egui::AsId + Copy,
     live: bool,
     win: Window<'_>,
     contents: impl FnOnce(&mut Ui) -> R,
@@ -186,9 +196,12 @@ pub fn show<R>(
         STATES.with(|cell| {
             let mut map = cell.borrow_mut();
             if let Some(s) = map.get_mut(&id) {
+                s.drag_id = Some(r.response.id);
                 // Only trust the rendered position as the base once no offset is
                 // being applied, otherwise the offset would compound each frame.
-                if dy.abs() <= 0.05 || s.base.is_none() {
+                // A drag always wins: follow the finger even mid-entrance.
+                let dragging = s.drag_id.is_some_and(|wid| ctx.is_being_dragged(wid));
+                if dy.abs() <= 0.05 || s.base.is_none() || dragging {
                     s.base = Some(rect.min);
                 }
             }
@@ -199,7 +212,7 @@ pub fn show<R>(
 
 /// True while `key` is still on screen (live or fading). Useful for callers that
 /// keep touch-blocking rects or a "window is open" count.
-pub fn is_present(key: impl std::hash::Hash) -> bool {
+pub fn is_present(key: impl egui::AsId) -> bool {
     let id = Id::new(("rforge_window_fx", key));
     STATES.with(|c| c.borrow().contains_key(&id))
 }

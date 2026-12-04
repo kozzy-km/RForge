@@ -75,7 +75,7 @@ pub fn key(s: &str) -> u64 {
 }
 
 /// The rows to draw for `keys` (the current matches, in display order).
-pub fn rows(ctx: &Context, list_id: impl Hash, keys: &[u64]) -> Vec<Row> {
+pub fn rows(ctx: &Context, list_id: impl egui::AsId, keys: &[u64]) -> Vec<Row> {
     if !crate::motion::enabled() {
         return keys.iter().map(|&key| Row { key, t: 1.0, leaving: false }).collect();
     }
@@ -174,7 +174,7 @@ pub fn rows(ctx: &Context, list_id: impl Hash, keys: &[u64]) -> Vec<Row> {
 
 /// Forget a list entirely (its popup closed). Keeps the next open from
 /// inheriting the previous query's leaving rows.
-pub fn forget(list_id: impl Hash) {
+pub fn forget(list_id: impl egui::AsId) {
     let id = Id::new(("rforge_list_fx", list_id));
     LISTS.with(|c| {
         c.borrow_mut().remove(&id);
