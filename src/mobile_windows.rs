@@ -583,6 +583,27 @@ fn overlap_area(candidate: Rect, others: &[Rect]) -> f32 {
         .sum()
 }
 
+/// The rect an exiting window occupies at exit progress `t`.
+///
+/// Kept pure so the two exits can be compared in a test: they must not be the
+/// same animation with a different anchor, or "closed" and "folded away" read
+/// identically.
+fn exit_rect(kind: ExitKind, rect: Rect, title_h: f32, anchor: Pos2, t: f32) -> Rect {
+    match kind {
+        // Only the title strip survives, folding towards the rail it is going to.
+        ExitKind::Minimize => {
+            let strip = Rect::from_min_size(rect.min, Vec2::new(rect.width(), title_h));
+            crate::motion::scale_about(strip, 1.0 - 0.55 * t, anchor)
+        }
+        // The whole window lets go: settles a few points, shrinks a little about
+        // its own centre, and fades. No rail to travel to.
+        ExitKind::Close => {
+            let settled = rect.translate(Vec2::new(0.0, 5.0 * t));
+            crate::motion::scale_about(settled, 1.0 - 0.06 * t, anchor)
+        }
+    }
+}
+
 /// Manages all touch-friendly floating editor windows inside the main viewport.
 #[derive(Debug, Clone)]
 /// A window that just minimized or closed, kept for a fraction of a second so
@@ -595,6 +616,16 @@ struct ExitAnim {
     /// when it was simply closed.
     anchor: Pos2,
     at: std::time::Instant,
+    /// Minimizing collapses the title towards its rail; closing dismisses the
+    /// whole window in place. They must not look the same: one says "still
+    /// here, folded away", the other says "gone".
+    kind: ExitKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExitKind {
+    Minimize,
+    Close,
 }
 
 pub struct MobileWindowManager {
@@ -994,27 +1025,56 @@ impl MobileWindowManager {
                 return false;
             }
             let t = crate::motion::ease_out(elapsed / EXIT_SECS);
-            let strip = Rect::from_min_size(e.rect.min, Vec2::new(e.rect.width(), title_h));
-            let r = crate::motion::scale_about(strip, 1.0 - 0.55 * t, e.anchor);
+            let a = 1.0 - t;
             let layer = egui::LayerId::new(Order::Middle, Id::new(("mw_exit", &e.title)));
             let p = ctx.layer_painter(layer);
-            let a = 1.0 - t;
-            p.rect_filled(r, CornerRadius::same(WINDOW_CORNER_RADIUS), crate::motion::fade(pal.bar, a));
-            p.rect_stroke(
-                r,
-                CornerRadius::same(WINDOW_CORNER_RADIUS),
-                Stroke::new(1.0, crate::motion::fade(pal.border, a)),
-                StrokeKind::Inside,
-            );
-            if r.width() > 40.0 {
-                let clip = p.with_clip_rect(r.shrink(6.0));
-                clip.text(
-                    Pos2::new(r.min.x + 10.0, r.center().y),
-                    Align2::LEFT_CENTER,
-                    rustudio_core::i18n::t(&e.title),
-                    font.clone(),
-                    crate::motion::fade(pal.text_muted, a),
-                );
+            match e.kind {
+                // Minimize: the title strip folds towards its rail edge.
+                ExitKind::Minimize => {
+                    let r = exit_rect(e.kind, e.rect, title_h, e.anchor, t);
+                    p.rect_filled(r, CornerRadius::same(WINDOW_CORNER_RADIUS), crate::motion::fade(pal.bar, a));
+                    p.rect_stroke(
+                        r,
+                        CornerRadius::same(WINDOW_CORNER_RADIUS),
+                        Stroke::new(1.0, crate::motion::fade(pal.border, a)),
+                        StrokeKind::Inside,
+                    );
+                    if r.width() > 40.0 {
+                        let clip = p.with_clip_rect(r.shrink(6.0));
+                        clip.text(
+                            Pos2::new(r.min.x + 10.0, r.center().y),
+                            Align2::LEFT_CENTER,
+                            rustudio_core::i18n::t(&e.title),
+                            font.clone(),
+                            crate::motion::fade(pal.text_muted, a),
+                        );
+                    }
+                }
+                // Close: the whole window lets go — it settles a few points,
+                // shrinks slightly about its own centre and fades out. No rail
+                // to travel to, because nothing is being kept.
+                ExitKind::Close => {
+                    let r = exit_rect(e.kind, e.rect, title_h, e.anchor, t);
+                    p.rect_filled(r, CornerRadius::same(WINDOW_CORNER_RADIUS), crate::motion::fade(pal.panel, a));
+                    let bar = Rect::from_min_size(r.min, Vec2::new(r.width(), title_h.min(r.height())));
+                    p.rect_filled(bar, CornerRadius::same(WINDOW_CORNER_RADIUS), crate::motion::fade(pal.bar, a));
+                    p.rect_stroke(
+                        r,
+                        CornerRadius::same(WINDOW_CORNER_RADIUS),
+                        Stroke::new(1.0, crate::motion::fade(pal.border, a)),
+                        StrokeKind::Inside,
+                    );
+                    if bar.width() > 40.0 {
+                        let clip = p.with_clip_rect(bar.shrink(6.0));
+                        clip.text(
+                            Pos2::new(bar.min.x + 10.0, bar.center().y),
+                            Align2::LEFT_CENTER,
+                            rustudio_core::i18n::t(&e.title),
+                            font.clone(),
+                            crate::motion::fade(pal.text_muted, a),
+                        );
+                    }
+                }
             }
             true
         });
@@ -1591,6 +1651,7 @@ impl MobileWindowManager {
                         title: w.title.clone(),
                         anchor,
                         at: std::time::Instant::now(),
+                        kind: ExitKind::Minimize,
                     });
                 }
                 w.minimized = true;
@@ -1609,6 +1670,7 @@ impl MobileWindowManager {
                             title: removed.title.clone(),
                             anchor: rect.center(),
                             at: std::time::Instant::now(),
+                            kind: ExitKind::Close,
                         });
                     }
                     self.title_press.remove(&removed.id);
@@ -2032,5 +2094,45 @@ mod tests {
             pr_orig,
             "Properties floating window must restore at exact (pos, size, rail_side)"
         );
+    }
+
+    /// Close and minimize must be different animations, not one with two anchors.
+    #[test]
+    fn exit_geometry_close_and_minimize_differ() {
+        let _pin = crate::motion::test_support::pin(true);
+        let rect = Rect::from_min_size(Pos2::new(40.0, 30.0), Vec2::new(360.0, 260.0));
+        let title_h = 28.0;
+        let rail = Pos2::new(0.0, rect.center().y);
+        let mid = 0.5;
+        let min = exit_rect(ExitKind::Minimize, rect, title_h, rail, mid);
+        let close = exit_rect(ExitKind::Close, rect, title_h, rect.center(), mid);
+        // Minimize keeps only the title strip and shrinks it hard.
+        assert!(min.height() < title_h, "minimize should fold the strip, got {min:?}");
+        assert!(min.width() < rect.width() * 0.8, "minimize should shrink towards the rail");
+        // Close keeps the window whole and barely shrinks it.
+        assert!(close.height() > rect.height() * 0.9, "close should keep the body, got {close:?}");
+        assert!(close.width() > rect.width() * 0.9);
+        assert!(min.height() < close.height() * 0.25, "the two exits must read differently");
+    }
+
+    #[test]
+    fn exit_geometry_close_settles_downward() {
+        let _pin = crate::motion::test_support::pin(true);
+        let rect = Rect::from_min_size(Pos2::new(40.0, 30.0), Vec2::new(360.0, 260.0));
+        let close = exit_rect(ExitKind::Close, rect, 28.0, rect.center(), 1.0);
+        // Scaled about its centre, so the top edge moves down as it settles.
+        assert!(close.min.y > rect.min.y, "close should settle, got {close:?}");
+        let min = exit_rect(ExitKind::Minimize, rect, 28.0, Pos2::new(0.0, 44.0), 1.0);
+        assert!(min.width() < rect.width() * 0.5);
+    }
+
+    #[test]
+    fn exit_geometry_starts_where_the_window_was() {
+        let _pin = crate::motion::test_support::pin(true);
+        let rect = Rect::from_min_size(Pos2::new(40.0, 30.0), Vec2::new(360.0, 260.0));
+        let close = exit_rect(ExitKind::Close, rect, 28.0, rect.center(), 0.0);
+        assert_eq!(close, rect, "no jump on the first frame of the exit");
+        let min = exit_rect(ExitKind::Minimize, rect, 28.0, Pos2::new(0.0, 44.0), 0.0);
+        assert_eq!(min, Rect::from_min_size(rect.min, Vec2::new(rect.width(), 28.0)));
     }
 }

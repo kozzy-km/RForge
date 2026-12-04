@@ -845,11 +845,14 @@ impl Dialog {
         let live = phase == crate::window_fx::Phase::Live;
         let opacity = crate::window_fx::opacity(phase, phase_t);
         let t = crate::studio_ui::theme::current();
-        let screen = ctx.content_rect();
+        // Sized against the keyboard-free rect, so opening the search field's
+        // keyboard cannot shrink the dialog and leave it shrunk.
+        let screen = crate::ui_bounds::window_rect(ctx);
         let mut open = true;
         let mut win = egui::Window::new("Studio Settings")
             .id(egui::Id::new("studio_settings_dialog"))
             .order(egui::Order::Foreground)
+            .constrain_to(screen)
             .collapsible(false)
             .frame(
                 egui::Frame::window(&ctx.global_style())
@@ -879,6 +882,7 @@ impl Dialog {
             close = self.body(ui);
         });
         if let Some(r) = &resp {
+            crate::exit_fx::handled(r.response.layer_id);
             if live && !egui::Popup::is_any_open(ctx) {
                 ctx.move_to_top(r.response.layer_id);
             }
@@ -1124,7 +1128,7 @@ impl Dialog {
     }
 
     fn reset_confirm(&mut self, ctx: &egui::Context) {
-        egui::Modal::new(egui::Id::new("studio_settings_reset_confirm")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("studio_settings_reset_confirm")).show(ctx, |ui| {
             ui.set_width(320.0);
             ui.label(egui::RichText::new(rustudio_core::i18n::t("Reset Settings")).strong());
             ui.add_space(6.0);

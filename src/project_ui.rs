@@ -127,7 +127,7 @@ impl Editor {
 
     fn export_window(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.project_export.take() else { return };
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let win_w = (screen.width() - 32.0).clamp(320.0, 560.0);
         let win_h = (screen.height() - 28.0).clamp(240.0, 420.0);
         let mut open = true;
@@ -277,7 +277,7 @@ impl Editor {
 
     fn settings_window(&mut self, ctx: &egui::Context) {
         let Some(mut d) = self.project_settings.take() else { return };
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         if self.project.is_none() {
             let win_w = (screen.width() - 32.0).clamp(300.0, 440.0);
             let max_h = (screen.height() - 28.0).max(180.0);

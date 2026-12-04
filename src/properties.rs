@@ -2923,7 +2923,7 @@ impl Editor {
                 }
             }
         }
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let w = 320.0_f32.min(screen.width() - 24.0).max(200.0);
         let h = 360.0_f32.min(screen.height() - 48.0).max(180.0);
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
@@ -2946,7 +2946,8 @@ impl Editor {
         );
         egui::Area::new(egui::Id::new("prop_ref_picker"))
             .order(egui::Order::Foreground)
-            .constrain_to(screen)
+            .constrain_to(crate::ui_bounds::window_rect(ctx))
+            .constrain_to(crate::ui_bounds::window_rect(ctx))
             .fixed_pos(origin)
             .show(ctx, |ui| {
                 ui.ctx().move_to_top(ui.layer_id());

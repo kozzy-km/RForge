@@ -194,10 +194,20 @@ jobs:
           cargo test --locked --lib window_fx:: 2>&1 | tee /tmp/window-fx.log
           cargo test --locked --lib list_fx:: 2>&1 | tee /tmp/list-fx.log
           cargo test --locked --lib start_fx:: 2>&1 | tee /tmp/start-fx.log
+      # Keyboard-independent bounds, the layer-wide exit fader and the smoothed
+      # chrome heights. All three are host-testable and guard the fixes for
+      # "the keyboard shrank my window" and "windows have no exit animation".
+      - name: Bounds, exit and layout motion unit tests
+        run: |
+          set -o pipefail
+          cargo test --locked --lib ui_bounds:: 2>&1 | tee /tmp/ui-bounds.log
+          cargo test --locked --lib exit_fx:: 2>&1 | tee /tmp/exit-fx.log
+          cargo test --locked --lib layout_fx:: 2>&1 | tee /tmp/layout-fx.log
+          cargo test --locked --lib mobile_windows::tests::exit_geometry 2>&1 | tee /tmp/mobile-windows.log
       - name: Annotate window/list motion failures
         if: failure()
         run: |
-          for log in /tmp/window-fx.log /tmp/list-fx.log /tmp/start-fx.log; do
+          for log in /tmp/window-fx.log /tmp/list-fx.log /tmp/start-fx.log /tmp/ui-bounds.log /tmp/exit-fx.log /tmp/layout-fx.log /tmp/mobile-windows.log; do
             [ -f "$log" ] || continue
             python3 - "$log" <<'PYEOF'
           import re, sys

@@ -222,7 +222,10 @@ pub fn paint_number_sparkline(
 }
 
 fn responsive_modal_layout(ctx: &egui::Context, desktop_body: Vec2) -> (bool, f32, Vec2, Pos2) {
-    let s = ctx.content_rect();
+    // Keyboard-free: these dialogs allocate their size explicitly, so sizing
+    // against the shrunk content rect would squash them while the keyboard is
+    // up and snap them back afterwards (src/ui_bounds.rs).
+    let s = crate::ui_bounds::window_rect(ctx);
     let compact = s.height() < desktop_body.y + TITLE_H + 16.0 || s.width() < desktop_body.x + 16.0;
     let title_h = if compact { 24.0 } else { TITLE_H };
     let total = if compact {
@@ -389,7 +392,8 @@ pub fn color_sequence_dialog_ui(ctx: &egui::Context, d: &mut ColorSequenceDialog
 
     egui::Area::new(egui::Id::new("cseq_dialog"))
         .order(egui::Order::Foreground)
-        .constrain_to(ctx.content_rect())
+        .constrain_to(crate::ui_bounds::window_rect(ctx))
+        .constrain_to(crate::ui_bounds::window_rect(ctx))
         .fixed_pos(init_pos)
         .show(ctx, |ui| {
             let pal = crate::studio_ui::theme::current();
@@ -868,7 +872,8 @@ pub fn number_sequence_dialog_ui(ctx: &egui::Context, d: &mut NumberSequenceDial
 
     egui::Area::new(egui::Id::new("nseq_dialog"))
         .order(egui::Order::Foreground)
-        .constrain_to(ctx.content_rect())
+        .constrain_to(crate::ui_bounds::window_rect(ctx))
+        .constrain_to(crate::ui_bounds::window_rect(ctx))
         .fixed_pos(init_pos)
         .show(ctx, |ui| {
             let pal = crate::studio_ui::theme::current();

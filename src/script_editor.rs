@@ -2653,6 +2653,7 @@ impl Editor {
 
             let area_resp = egui::Area::new(egui::Id::new(("script_ac_popup", r)))
                 .order(egui::Order::Foreground)
+                .constrain_to(crate::ui_bounds::window_rect(ui.ctx()))
                 .fixed_pos(egui::pos2(x, y))
                 .show(ui.ctx(), |ui| {
                     egui::Frame::popup(ui.style())

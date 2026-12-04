@@ -150,6 +150,9 @@ pub fn nav_pill(ctx: &Context, target: Option<Rect>) -> Option<Rect> {
             }
             _ => t.min.y,
         };
+        if (y - t.min.y).abs() > 0.05 {
+            ctx.request_repaint();
+        }
         f.pill_y = Some(y);
         let r = Rect::from_min_size(Pos2::new(t.min.x, y), egui::vec2(t.width(), f.pill_h));
         f.pill_draw = Some(r);
@@ -172,7 +175,6 @@ pub fn section(ctx: &Context, key: &str) -> (f32, f32) {
         });
         return (1.0, 0.0);
     }
-    let _ = ctx;
     FX.with(|f| {
         let mut f = f.borrow_mut();
         if f.section != key {
@@ -184,6 +186,7 @@ pub fn section(ctx: &Context, key: &str) -> (f32, f32) {
             return (1.0, 0.0);
         };
         let t = crate::motion::progress(at.elapsed().as_secs_f32(), 0.26);
+        ctx.request_repaint();
         if t >= 1.0 {
             f.section_at = None;
             return (1.0, 0.0);
@@ -204,7 +207,7 @@ pub fn next_card() -> usize {
 }
 
 /// A card's arrival, staggered by its index so a grid cascades in.
-pub fn card(index: usize) -> f32 {
+pub fn card(ctx: &Context, index: usize) -> f32 {
     if !crate::motion::enabled() {
         return 1.0;
     }
@@ -212,7 +215,11 @@ pub fn card(index: usize) -> f32 {
         let f = f.borrow();
         let Some(born) = f.born else { return 1.0 };
         // The whole cascade takes 0.55s; the last card starts 30% in.
-        crate::motion::stagger(index, 12, born.elapsed().as_secs_f32() / 0.55, 0.30)
+        let elapsed = born.elapsed().as_secs_f32();
+        if elapsed < 0.55 {
+            ctx.request_repaint();
+        }
+        crate::motion::stagger(index, 12, elapsed / 0.55, 0.30)
     })
 }
 
@@ -288,7 +295,7 @@ mod tests {
         assert_eq!(nav_pill(&c, Some(r)).unwrap().min.y, 140.0);
         assert_eq!(section(&c, "home"), (1.0, 0.0));
         assert_eq!(section(&c, "recent"), (1.0, 0.0));
-        assert_eq!(card(7), 1.0);
+        assert_eq!(card(&c, 7), 1.0);
         end();
     }
 }

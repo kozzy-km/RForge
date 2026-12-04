@@ -533,9 +533,9 @@ pub const OPTS: &[Opt] = &[
         desc: "Controls how the app frames around Android punch-hole cameras and notches.",
         env: "RUSTUDIO_DISPLAY_CUTOUT_MODE",
         kind: OptKind::Choice(&[
-            ("safe_pad", "Extend & pad UI (Recommended)"),
+            ("safe_pad", "Extend & pad UI"),
             ("avoid", "Avoid cutout (letterbox)"),
-            ("fullscreen_ignore", "Full bleed (ignore cutout)"),
+            ("fullscreen_ignore", "Full bleed (ignore cutout) (Recommended)"),
         ]),
     },
     Opt {
@@ -1179,7 +1179,10 @@ fn choice_default_for(key: &str, _weak: bool, android: bool) -> Option<&'static 
         "present" => Some(if android { "novsync" } else { "mailbox" }),
         "virtual_mouse_sensitivity" => Some("1.0x"),
         "virtual_mouse_scroll_speed" => Some("1.0x"),
-        "display_cutout_mode" => Some("safe_pad"),
+        // Full bleed by default: the editor draws edge to edge and pads only
+        // what would actually sit under a punch-hole (src/app.rs), so the
+        // default uses the whole panel instead of letterboxing it.
+        "display_cutout_mode" => Some("fullscreen_ignore"),
         _ => None,
     }
 }
@@ -1497,13 +1500,13 @@ pub fn take_virtual_mouse_reset() -> bool {
 pub fn display_cutout_mode() -> &'static str {
     match performance_value("display_cutout_mode") {
         "avoid" => "avoid",
-        "fullscreen_ignore" => "fullscreen_ignore",
-        _ => "safe_pad",
+        "safe_pad" => "safe_pad",
+        _ => "fullscreen_ignore",
     }
 }
 
 pub fn set_display_cutout_mode(id: &str) {
-    set_choice("display_cutout_mode", id, "safe_pad");
+    set_choice("display_cutout_mode", id, "fullscreen_ignore");
 }
 
 pub fn discord_rpc_enabled() -> bool {

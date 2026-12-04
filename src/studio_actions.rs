@@ -1570,7 +1570,7 @@ impl Editor {
             return;
         }
         let mut open = true;
-        egui::Window::new("About RForge")
+        egui::Window::new("About RForge").constrain_to(crate::ui_bounds::window_rect(ctx))
             .order(egui::Order::Foreground)
             .open(&mut open)
             .collapsible(false)

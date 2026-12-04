@@ -535,7 +535,11 @@ impl Editor {
             if focus {
                 self.ui.tools.focus_next = None;
             }
-            let screen = ctx.content_rect().shrink(8.0);
+            // Keyboard-free: these tool windows are resizable and several have a
+            // search field, so `max_size` from the shrunk content rect would be
+            // persisted by Resize and leave the window permanently smaller
+            // (src/ui_bounds.rs).
+            let screen = crate::ui_bounds::window_rect(ctx).shrink(8.0);
             let def = panel.default_size();
             let clamped_def = egui::vec2(
                 def.x.min(screen.width().max(220.0)),

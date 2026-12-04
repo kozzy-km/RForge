@@ -168,6 +168,10 @@ pub fn rows(ctx: &Context, list_id: impl egui::AsId, keys: &[u64]) -> Vec<Row> {
             pi += 1;
         }
         st.order = keys.to_vec();
+        if out.iter().any(|r| r.t < 1.0) {
+            // Time-driven, so it needs its own frames (see window_fx::phase).
+            ctx.request_repaint();
+        }
         out
     })
 }

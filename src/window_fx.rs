@@ -91,6 +91,11 @@ pub fn phase(ctx: &Context, key: impl egui::AsId, live: bool) -> (Phase, f32) {
             }
             s.seen_at = now;
             let t = crate::motion::progress(s.opened_at.elapsed().as_secs_f32(), crate::motion::WINDOW);
+            if t < 1.0 {
+                // egui is reactive: without this the entrance would advance only
+                // when something else happened to schedule a frame.
+                ctx.request_repaint();
+            }
             return (Phase::Live, t);
         }
         let Some(s) = map.get_mut(&id) else {
@@ -107,6 +112,12 @@ pub fn phase(ctx: &Context, key: impl egui::AsId, live: bool) -> (Phase, f32) {
             map.remove(&id);
             return (Phase::Absent, 0.0);
         }
+        // The exit is the whole point of this module, and it is driven by an
+        // Instant rather than egui's animation map, so it has to ask for its own
+        // frames. Without this the fade froze at its first value and the surface
+        // only vanished when the next touch happened to schedule a frame: the
+        // "first tap does nothing, tapping anywhere closes it" bug.
+        ctx.request_repaint();
         (Phase::Closing, crate::motion::ease_out(elapsed / EXIT))
     })
 }
@@ -158,7 +169,11 @@ pub fn show<R>(
     }
     let id = Id::new(("rforge_window_fx", key));
     let mut opacity = 1.0f32;
-    let mut win = win;
+    // Size must not depend on the soft keyboard: egui clamps a window to its
+    // constrain rect and *persists* the result, so constraining to the
+    // keyboard-shrunk content rect left windows permanently smaller
+    // (src/ui_bounds.rs).
+    let mut win = win.constrain_to(crate::ui_bounds::window_rect(ctx));
     match ph {
         Phase::Live => {
             if t < 1.0 {
@@ -192,6 +207,8 @@ pub fn show<R>(
     });
 
     if let Some(r) = &resp {
+        // This module owns the exit; the layer-wide fader must not double it.
+        crate::exit_fx::handled(r.response.layer_id);
         let rect: Rect = r.response.rect;
         STATES.with(|cell| {
             let mut map = cell.borrow_mut();

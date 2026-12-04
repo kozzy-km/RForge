@@ -114,7 +114,7 @@ fn on_brick_control(p: Pos2, rect_min: Pos2, cells: &[(u16, Vec2)]) -> bool {
 
 /// Where the popup is drawn: under its cell, kept on screen.
 pub fn popup_origin(ctx: &egui::Context, pop: &BrickPopup) -> Pos2 {
-    let screen = ctx.content_rect();
+    let screen = crate::ui_bounds::window_rect(ctx);
     Pos2::new(
         pop.origin.x.min(screen.max.x - POPUP_SIZE.x).max(screen.min.x),
         pop.origin.y.min(screen.max.y - POPUP_SIZE.y).max(screen.min.y),
@@ -141,13 +141,14 @@ pub(crate) fn push_modal_direct_drag(ctx: &egui::Context, rect: Rect) {
 pub fn brick_popup_ui(ctx: &egui::Context, pop: &mut BrickPopup, current: Option<BrickColor>, frame: u64) -> BrickPick {
     let mut out = BrickPick::None;
     let origin = popup_origin(ctx, pop);
-    let screen = ctx.content_rect();
+    let screen = crate::ui_bounds::window_rect(ctx);
     let backdrop = egui::Area::new(egui::Id::new("brickcolor_popup_backdrop"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| ui.allocate_exact_size(screen.size(), Sense::click_and_drag()).1);
     let area = egui::Area::new(egui::Id::new("brickcolor_popup"))
         .order(egui::Order::Foreground)
+        .constrain_to(crate::ui_bounds::window_rect(ctx))
         .constrain_to(screen)
         .fixed_pos(origin)
         .show(ctx, |ui| {
@@ -431,7 +432,7 @@ fn clamp_dialog_origin(o: Pos2, screen: Rect) -> Pos2 {
 /// Draws the Select Color dialog (modal); what changed.
 pub fn color_dialog_ui(ctx: &egui::Context, d: &mut ColorDialog, custom: &mut [Option<[u8; 3]>; 16], frame: u64) -> DialogOut {
     let mut out = DialogOut::None;
-    let screen = ctx.content_rect();
+    let screen = crate::ui_bounds::window_rect(ctx);
     let o = clamp_dialog_origin(d.pos.unwrap_or_else(|| dialog_origin(ctx)), screen);
     let tex = d.field_texture(ctx);
     // A screen pick in flight: the screenshot arrives a frame later.
@@ -466,7 +467,8 @@ pub fn color_dialog_ui(ctx: &egui::Context, d: &mut ColorDialog, custom: &mut [O
     }
     egui::Area::new(egui::Id::new("color_dialog"))
         .order(egui::Order::Foreground)
-        .constrain_to(ctx.content_rect())
+        .constrain_to(crate::ui_bounds::window_rect(ctx))
+        .constrain_to(crate::ui_bounds::window_rect(ctx))
         .fixed_pos(o - Vec2::new(0.0, TITLE_H))
         .show(ctx, |ui| {
             let pal = crate::studio_ui::theme::current();

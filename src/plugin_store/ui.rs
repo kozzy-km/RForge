@@ -109,7 +109,7 @@ pub fn show(ctx: &egui::Context, m: &mut PluginManager, client: Option<SharedCli
     let ids: Vec<u64> = list.iter().filter_map(|p| p.asset_id).collect();
     m.want_icons(client.clone(), &ids);
     // Studio's window is titled "Plugin Management" (602x554, floating).
-    egui::Window::new("Plugin Management")
+    egui::Window::new("Plugin Management").constrain_to(crate::ui_bounds::window_rect(ctx))
         .id(egui::Id::new("manage_plugins"))
         .order(egui::Order::Foreground)
         .open(&mut open)
@@ -518,7 +518,7 @@ fn details_window(ctx: &egui::Context, m: &mut PluginManager) {
     };
     let desc = m.store.meta.plugin_metadata.iter().find(|x| Some(x.plugin_asset_id) == p.asset_id).map(|x| x.description.clone()).unwrap_or_default();
     let mut open = true;
-    egui::Window::new(format!("{} - Details", p.name)).order(egui::Order::Foreground).open(&mut open).default_width(380.0).collapsible(false).show(ctx, |ui| {
+    egui::Window::new(format!("{} - Details", p.name)).constrain_to(crate::ui_bounds::window_rect(ctx)).order(egui::Order::Foreground).open(&mut open).default_width(380.0).collapsible(false).show(ctx, |ui| {
         let pal = theme::current();
         egui::Grid::new("plugin-details").num_columns(2).show(ui, |ui| {
             let mut row = |k: &str, v: String| {
@@ -568,7 +568,7 @@ fn remove_confirm(ctx: &egui::Context, m: &mut PluginManager) {
         "Your Roblox account keeps it; install it again from Find Plugins.".to_string()
     };
     let pal = theme::current();
-    egui::Window::new(title).order(egui::Order::Foreground).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+    egui::Window::new(title).constrain_to(crate::ui_bounds::window_rect(ctx)).order(egui::Order::Foreground).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
         ui.label(format!("{verb} {}?", p.name));
         ui.label(RichText::new(hint).small().color(pal.text_dim));
         ui.horizontal(|ui| {
@@ -589,7 +589,7 @@ fn import_window(ctx: &egui::Context, m: &mut PluginManager) {
     }
     let pal = theme::current();
     let mut open = true;
-    egui::Window::new("Import Plugins from Studio").order(egui::Order::Foreground).open(&mut open).collapsible(false).default_width(460.0).show(ctx, |ui| {
+    egui::Window::new("Import Plugins from Studio").constrain_to(crate::ui_bounds::window_rect(ctx)).order(egui::Order::Foreground).open(&mut open).collapsible(false).default_width(460.0).show(ctx, |ui| {
         ui.label("Copies the local and installed plugins (and their settings) of a Roblox Studio install into rustudio. Studio's files are only read.");
         ui.separator();
         let found = super::import::detect();
@@ -641,7 +641,7 @@ fn prompts(ctx: &egui::Context) {
         Ask::ScriptInjection => format!("\"{}\" is requesting permission to inject scripts (create or change scripts).", p.plugin_name),
     };
     let pal = theme::current();
-    egui::Window::new("Plugin Permission").order(egui::Order::Foreground).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+    egui::Window::new("Plugin Permission").constrain_to(crate::ui_bounds::window_rect(ctx)).order(egui::Order::Foreground).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
         ui.label(text);
         ui.label(RichText::new("You can change this later in Plugins > Manage Plugins.").small().color(pal.text_dim));
         ui.horizontal(|ui| {
@@ -663,7 +663,7 @@ fn publish_dialog(ctx: &egui::Context, m: &mut PluginManager, client: Option<Sha
     let Some(d) = m.ui.publish.as_mut() else { return };
     let mut close = false;
     let mut send = None;
-    egui::Window::new("Publish as Plugin").order(egui::Order::Foreground).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+    egui::Window::new("Publish as Plugin").constrain_to(crate::ui_bounds::window_rect(ctx)).order(egui::Order::Foreground).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
         egui::Grid::new("publish-plugin").num_columns(2).show(ui, |ui| {
             ui.label("Name");
             ui.text_edit_singleline(&mut d.name);

@@ -3736,10 +3736,10 @@ impl Editor {
             if focus {
                 self.ui.anim.focus_next = None;
             }
-            let screen = ctx.content_rect();
+            let screen = crate::ui_bounds::window_rect(ctx);
             let w = (screen.width() * 0.86).clamp(320.0, 760.0);
             let h = (screen.height() * 0.44).clamp(240.0, 380.0);
-            let resp = egui::Window::new("Animation Editor")
+            let resp = egui::Window::new("Animation Editor").constrain_to(crate::ui_bounds::window_rect(ctx))
                 .id(egui::Id::new("rustudio_native_anim_editor"))
                 .open(&mut open)
                 .default_size(Vec2::new(w, h))
@@ -3768,7 +3768,7 @@ impl Editor {
             if focus {
                 self.ui.anim.focus_next = None;
             }
-            let resp = egui::Window::new("Avatar Setup & Rig Inspector")
+            let resp = egui::Window::new("Avatar Setup & Rig Inspector").constrain_to(crate::ui_bounds::window_rect(ctx))
                 .id(egui::Id::new("rustudio_avatar_setup"))
                 .open(&mut open)
                 .default_size(Vec2::new(360.0, 420.0))
@@ -3792,7 +3792,7 @@ impl Editor {
             if focus {
                 self.ui.anim.focus_next = None;
             }
-            let resp = egui::Window::new("Accessory Fitter")
+            let resp = egui::Window::new("Accessory Fitter").constrain_to(crate::ui_bounds::window_rect(ctx))
                 .id(egui::Id::new("rustudio_accessory_fitter"))
                 .open(&mut open)
                 .default_size(Vec2::new(360.0, 380.0))
@@ -3816,7 +3816,7 @@ impl Editor {
             if focus {
                 self.ui.anim.focus_next = None;
             }
-            let resp = egui::Window::new("Layered Clothing / Wrap Inspector")
+            let resp = egui::Window::new("Layered Clothing / Wrap Inspector").constrain_to(crate::ui_bounds::window_rect(ctx))
                 .id(egui::Id::new("rustudio_adaptive_wrap"))
                 .open(&mut open)
                 .default_size(Vec2::new(380.0, 360.0))
@@ -3840,7 +3840,7 @@ impl Editor {
             if focus {
                 self.ui.anim.focus_next = None;
             }
-            let resp = egui::Window::new("UGC Validation")
+            let resp = egui::Window::new("UGC Validation").constrain_to(crate::ui_bounds::window_rect(ctx))
                 .id(egui::Id::new("rustudio_ugc_validation"))
                 .open(&mut open)
                 .default_size(Vec2::new(380.0, 380.0))
@@ -7213,7 +7213,7 @@ impl Editor {
             format!("Publish {} to Roblox", d.asset_type)
         };
 
-        egui::Window::new(title)
+        egui::Window::new(title).constrain_to(crate::ui_bounds::window_rect(ctx))
             .id(egui::Id::new("rustudio_publish_asset_modal"))
             .order(egui::Order::Foreground)
             .open(&mut open)
@@ -7324,7 +7324,7 @@ impl Editor {
             DownloadUiStatus::Idle | DownloadUiStatus::Ready => return,
             DownloadUiStatus::Downloading(msg) => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(120));
-                egui::Window::new("Downloading Official Roblox Plugins")
+                egui::Window::new("Downloading Official Roblox Plugins").constrain_to(crate::ui_bounds::window_rect(ctx))
                     .order(egui::Order::Foreground)
                     .collapsible(false)
                     .resizable(false)
@@ -7350,7 +7350,7 @@ impl Editor {
                     });
             }
             DownloadUiStatus::OfflineError(err) => {
-                egui::Window::new("Official Roblox Plugins Offline")
+                egui::Window::new("Official Roblox Plugins Offline").constrain_to(crate::ui_bounds::window_rect(ctx))
                     .order(egui::Order::Foreground)
                     .collapsible(false)
                     .resizable(false)

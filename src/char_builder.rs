@@ -810,7 +810,7 @@ impl Editor {
         let mut open = true;
         let mut act: Option<CardDo> = None;
         let anchor = self.ui_rects.get("avatar.character").or(self.ui_rects.get("home.character")).copied();
-        let mut win = egui::Window::new("Characters")
+        let mut win = egui::Window::new("Characters").constrain_to(crate::ui_bounds::window_rect(ctx))
             .id(egui::Id::new("character_builder"))
             .order(egui::Order::Foreground)
             .open(&mut open)

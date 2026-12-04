@@ -717,7 +717,7 @@ impl Picker {
         });
 
         let roots = roots(self.storage_access);
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let win_size = egui::vec2(
             (screen.width() - 24.0).clamp(320.0, 680.0),
             (screen.height() - 24.0).clamp(260.0, 440.0),
@@ -734,7 +734,7 @@ impl Picker {
                 ui.painter().rect_filled(screen, 0.0, sp.overlay_scrim);
             });
 
-        egui::Window::new(RichText::new(title).strong().color(sp.text_primary))
+        egui::Window::new(RichText::new(title).strong().color(sp.text_primary)).constrain_to(crate::ui_bounds::window_rect(ctx))
             .id(egui::Id::new("android-file-picker"))
             .order(egui::Order::Foreground)
             .collapsible(false)

@@ -124,7 +124,7 @@ impl Editor {
     fn account_popover(&mut self, ctx: &egui::Context) {
         const W: f32 = 300.0;
         let button = self.ui_rects.get("account").copied();
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let pos = match button {
             Some(r) => egui::pos2((r.max.x - W).max(screen.min.x + 8.0), r.max.y + 6.0),
             None => egui::pos2(screen.max.x - W - 8.0, screen.min.y + 40.0),

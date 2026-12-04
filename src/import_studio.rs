@@ -1932,11 +1932,11 @@ impl Editor {
         };
         let mut confirm = false;
         let mut cancel = false;
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let max_w = (screen.width() - 32.0).clamp(260.0, 440.0);
         let max_h = (screen.height() - 110.0).max(160.0);
 
-        egui::Modal::new(egui::Id::new("import_3d_settings_modal")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("import_3d_settings_modal")).show(ctx, |ui| {
             ui.set_max_width(max_w);
             egui::ScrollArea::vertical()
                 .id_salt("import_3d_settings_scroll")

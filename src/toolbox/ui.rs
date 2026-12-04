@@ -1878,7 +1878,7 @@ impl Editor {
                 vec![("Open Store Page", true, false), ("Cancel", false, false)],
             ),
         };
-        egui::Window::new(title).order(egui::Order::Foreground).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+        egui::Window::new(title).constrain_to(crate::ui_bounds::window_rect(ctx)).order(egui::Order::Foreground).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
             ui.set_max_width(320.0);
             ui.add(egui::Label::new(text).wrap());
             ui.add_space(8.0);

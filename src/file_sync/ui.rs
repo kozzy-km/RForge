@@ -335,13 +335,14 @@ impl Editor {
         let mut new_project = false;
         let recent = if action == Action::Attach && self.file_sync_pick().is_none() { self.file_sync_recent(3) } else { Vec::new() };
         let blocked = self.file_sync_blocked();
-        let screen = ctx.content_rect();
+        let screen = crate::ui_bounds::window_rect(ctx);
         let backdrop = egui::Area::new(egui::Id::new("filesync_popover_backdrop"))
             .order(egui::Order::Foreground)
             .fixed_pos(screen.min)
             .show(ctx, |ui| ui.allocate_exact_size(screen.size(), Sense::click_and_drag()).1);
         let area = egui::Area::new(egui::Id::new("filesync_popover"))
             .order(egui::Order::Foreground)
+            .constrain_to(crate::ui_bounds::window_rect(ctx))
             .pivot(egui::Align2::RIGHT_TOP)
             .fixed_pos(Pos2::new(button.max.x, button.max.y + 4.0))
             .show(ctx, |ui| {
@@ -446,7 +447,7 @@ impl Editor {
         let previous = c.previous;
         let deletes_ask = self.file_sync.settings.ask_deletes.asks(true);
         let mut answer = None;
-        egui::Modal::new(egui::Id::new("filesync_never_confirm")).show(ctx, |ui| {
+        crate::ui_bounds::modal(ctx, egui::Id::new("filesync_never_confirm")).show(ctx, |ui| {
             ui.set_width(340.0);
             ui.label(RichText::new("Live place: changes will be sent to the server without asking. Continue?").strong());
             if deletes_ask {

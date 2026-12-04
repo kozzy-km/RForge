@@ -145,7 +145,7 @@ impl Handoff {
         let rise = 10.0 * (1.0 - enter);
 
         if let Some(session) = &self.session {
-            egui::Window::new(t("Send to PC").into_owned())
+            egui::Window::new(t("Send to PC").into_owned()).constrain_to(crate::ui_bounds::window_rect(ctx))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, rise])
@@ -185,7 +185,7 @@ impl Handoff {
             } else {
                 (t("Handoff").into_owned(), self.notice.clone().unwrap_or_default(), false)
             };
-            egui::Window::new(title)
+            egui::Window::new(title).constrain_to(crate::ui_bounds::window_rect(ctx))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, rise])

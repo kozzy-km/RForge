@@ -26,6 +26,8 @@ driven by keeping the thing alive for a beat after its owner says it is gone.
 | `ENTER` | 0.55 | large surfaces (wizard, bootstrapper) |
 | `window_fx::EXIT` | 0.22 | window exits — shorter than the entrance, so leaving feels decisive |
 | `list_fx::IN` / `OUT` | 0.20 / 0.16 | search results arriving / leaving |
+| `exit_fx::EXIT` | 0.22 | any floating layer that vanished, faded from its own last shapes |
+| `layout_fx::TAU` | 0.055 | time constant of a smoothed chrome height (~0.2 s to settle) |
 | `splash::INTRO_END` | 1.80 | the startup wordmark |
 
 Easing is `out_cubic` (`motion::ease_out`); `motion::spring` overshoots to about
@@ -49,6 +51,23 @@ Easing is `out_cubic` (`motion::ease_out`); `motion::spring` overshoots to about
 - **`start_fx.rs`** — the Start Page's layout metrics and motion. One scale from
   the viewport's **short side** sizes the chrome, the type and the card grid;
   the column count is whatever fits after the rail, never fewer than two.
+- **`exit_fx.rs`** — an exit for *every* floating surface, without touching its
+  call site. Once per frame it snapshots the shapes of each visible
+  `Order::Foreground` layer, diffs against the previous frame, and keeps painting
+  a vanished layer's real shapes for `EXIT` with the opacity falling. Menus,
+  `menu_button` popups, ComboBoxes, About, Config Files, the plugin prompts — all
+  of them get the same fade-out, and new ones get it for free. A surface that
+  animates its own exit calls `exit_fx::handled(layer_id)` so it is not faded
+  twice. Docked panels (`Background`), the mobile window manager (`Middle`) and
+  tooltips are out of scope.
+- **`layout_fx.rs`** — smoothed sizes for chrome measured from its content. A
+  `Panel::top` sized by its contents snaps to a new height the moment the
+  contents change, which is what made the ribbon jump when switching from Script
+  to UI. The panel reports its natural height each frame and is drawn at a value
+  that chases it (`motion::chase`), clipped to the panel while it travels.
+- **`ui_bounds.rs`** — not motion, but the reason motion looked broken on a
+  phone: `window_rect` is the constrain rect floating surfaces must use, with the
+  soft keyboard's strip put back. See below.
 - **`splash.rs`** — the startup wordmark drawing itself, from the generated
   outlines in `brand_paths.rs`.
 
@@ -67,13 +86,50 @@ Easing is `out_cubic` (`motion::ease_out`); `motion::spring` overshoots to about
 5. **Restore `Ui` state.** If a row narrows the clip rect or lowers the opacity,
    put both back before anything else draws (`Painter::restore` in
    `src/properties.rs`).
-6. **Tests that flip the switch take `motion::test_support::toggle_guard()`.**
-   Cargo runs tests in parallel threads; without the lock a test that disables
-   motion flakes the animation tests running beside it.
+6. **Tests that flip the switch take `motion::test_support::pin(on)`.** Cargo
+   runs tests in parallel threads; without the lock a test that disables motion
+   flakes the animation tests running beside it. `pin` holds the lock *and*
+   restores the previous value, so every switch-dependent test uses it.
+7. **Request your own frames.** egui is reactive: an `Instant`-driven animation
+   advances only when something else schedules a frame. Every time-driven
+   animation calls `ctx.request_repaint()` while it is still travelling — and
+   stops asking once it settles, or an idle editor repaints forever. Missing
+   this is what made the Settings dialog look like "the first tap on Close does
+   nothing, then tapping anywhere makes it disappear": the fade had frozen at
+   its first value and only finished when the next touch woke the frame loop.
+8. **Never size a floating surface against the soft keyboard.** On Android the
+   keyboard arrives as a bottom safe-area inset, so `ctx.content_rect()` loses
+   that strip. `egui::Window` clamps `Resize::max_size` to its constrain rect and
+   `Resize` *persists* `desired_size`; `Area::begin` clamps the same way. A popup
+   open when the keyboard appeared was therefore shrunk and stayed shrunk after
+   the keyboard left. Constrain to `ui_bounds::window_rect(ctx)` and position
+   with `ui_bounds::place`, which prefers the visible rect but falls back to the
+   full one when the surface is taller than the gap. `egui::Modal` has the same
+   problem through its `Area`, so modals are built with `ui_bounds::modal(ctx, id)`
+   rather than `egui::Modal::new(id)`. `Window::max_size` / `max_width` /
+   `max_height` are persisted too and must come from the same rect.
+
+## Close is not minimize
+
+The mobile window manager (`src/mobile_windows.rs`) plays two different exits,
+because they mean different things:
+
+- **Minimize** folds the title strip towards the rail edge it is heading to
+  (`scale_about(strip, 1 - 0.55t, rail_anchor)`). Something is still there.
+- **Close** lets go of the whole window: it settles 5 points, shrinks 6% about
+  its own centre and fades, with no rail to travel to. Nothing is kept.
+
+The Explorer's search animates like the other search bars, with one difference
+forced by virtualisation: `ScrollArea::show_rows` needs a uniform row height, so
+a departing row cannot collapse. Instead the rows that stopped matching are drawn
+as ghosts at their last position (icon and name, sliding 6 points left as they
+fade) while the live rows re-flow underneath, and new matches fade up in place.
+The matching set is only walked when the list is rebuilt, never per frame, and
+scrolling never produces a ghost.
 
 ## CI
 
 `.github/workflows/android-apk.yml` runs `motion::`, `splash::`, `window_fx::`,
-`list_fx::` and `start_fx::` unit tests on the host. The modules are registered
-unconditionally in `src/lib.rs` for that reason, even where only Android
-instantiates them.
+`list_fx::`, `start_fx::`, `ui_bounds::`, `exit_fx::` and `layout_fx::` unit tests
+on the host. The modules are registered unconditionally in `src/lib.rs` for that
+reason, even where only Android instantiates them.
