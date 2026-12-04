@@ -2051,14 +2051,19 @@ impl Dialog {
                     let longer_px = screen.width().max(screen.height()) * ui.ctx().pixels_per_point();
                     let min_comfortable_scale = (longer_px / (native_ppp * 1100.0)).clamp(0.75, 1.60) * 0.72;
                     let fmt_item = |val: &str, label: &str| -> String {
+                        // The choice's display text is a user-facing string, so it
+                        // goes through the catalog like the label does. Numeric
+                        // entries (percentages, scales) are not in the catalog and
+                        // fall back to themselves.
+                        let label = rustudio_core::i18n::t(label).into_owned();
                         if o.key == "ui_scale" && val != "auto" {
                             if let Ok(pct) = val.parse::<f32>() {
                                 if (pct / 100.0) < min_comfortable_scale {
-                                    return rustudio_core::i18n::t("{label} (too small for your screen)").replace("{label}", label);
+                                    return rustudio_core::i18n::t("{label} (too small for your screen)").replace("{label}", &label);
                                 }
                             }
                         }
-                        label.to_string()
+                        label
                     };
                     let text = items
                         .get(sel)

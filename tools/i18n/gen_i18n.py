@@ -385,6 +385,12 @@ add("Welcome to RForge","Bienvenido a RForge","Bem-vindo ao RForge","Bienvenue d
 from extra_entries import register
 register(add)
 
+# ---- RForge settings sub-pages (Performance, Controls, Plugins, General) ----
+from rforge_settings_labels import register as register_rforge_labels
+register_rforge_labels(add)
+from rforge_settings_descs import register as register_rforge_descs
+register_rforge_descs(add)
+
 # ---- Emit sorted Rust table ----
 keys = sorted(T.keys())
 assert keys == sorted(set(keys)), "keys must be unique"
