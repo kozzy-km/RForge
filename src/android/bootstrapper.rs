@@ -17,6 +17,9 @@ use crate::update::{UpdateStageKind, Updater};
 const UPDATE_CHECK_SOFT_TIMEOUT: Duration = Duration::from_secs(5);
 const API_LOAD_SOFT_TIMEOUT: Duration = Duration::from_secs(4);
 const DONE_SETTLE_DELAY: Duration = Duration::from_millis(180);
+/// How long the finished loading screen keeps drawing, fading out over the
+/// wizard, so the hand-off is a cross-fade rather than a hard cut.
+const LEAVE: f32 = 0.38;
 
 /// How fast the meter chases the real progress. Fast enough to feel live, slow
 /// enough that a burst of packages reads as one smooth sweep instead of a jump.
@@ -43,6 +46,12 @@ pub struct Bootstrapper {
     assets_started: bool,
     /// Smoothed fraction the meter actually draws (see [`Bootstrapper::meter`]).
     shown_frac: f32,
+    /// The loading screen's most recent painted frame. Kept only while motion is
+    /// on, so the hand-off to the wizard can fade the *real* last screen out
+    /// instead of cutting to the wizard between two frames.
+    last_paint: Option<(egui::LayerId, Vec<egui::epaint::ClippedShape>)>,
+    /// The cross-fade in progress: when it began and the shapes being faded.
+    leave: Option<(Instant, Vec<egui::epaint::ClippedShape>)>,
 }
 
 impl Default for Bootstrapper {
@@ -64,6 +73,8 @@ impl Bootstrapper {
             continued_offline: false,
             assets_started: false,
             shown_frac: 0.0,
+            last_paint: None,
+            leave: None,
         }
     }
 
@@ -93,6 +104,47 @@ impl Bootstrapper {
 
     pub fn continued_offline(&self) -> bool {
         self.continued_offline
+    }
+
+    /// True while the finished loading screen is still fading out over whatever
+    /// comes next (the wizard). The caller draws the next screen normally and
+    /// then calls [`Bootstrapper::show_leave`] to lay the fading screen on top.
+    pub fn is_leaving(&self) -> bool {
+        self.leave.is_some()
+    }
+
+    /// Cross-fade the last loading frame out over the next screen. A no-op unless
+    /// a hand-off is in progress. The shapes are painted on a layer above the
+    /// wizard with a falling opacity, so the loading screen dissolves into it
+    /// rather than cutting. Call once per frame after the next screen has drawn.
+    pub fn show_leave(&mut self, ctx: &egui::Context) {
+        // Take the cross-fade out so the shapes are owned while we paint them;
+        // put it back if it is still running. This keeps the borrow checker happy
+        // (no assignment to `self.leave` while its contents are borrowed).
+        let Some((at, shapes)) = self.leave.take() else { return };
+        let dur = if crate::motion::enabled() { LEAVE } else { 0.0 };
+        let elapsed = at.elapsed().as_secs_f32();
+        if elapsed >= dur {
+            return;
+        }
+        let a = 1.0 - crate::motion::progress(elapsed, dur.max(0.001));
+        // Collect first, then paint: `ctx.graphics_mut` takes the context lock,
+        // so nothing inside it may call back into the context.
+        let mut paint: Vec<(egui::Rect, egui::epaint::Shape)> = Vec::with_capacity(shapes.len());
+        for cs in &shapes {
+            let mut shape = cs.shape.clone();
+            crate::exit_fx::fade_shape(&mut shape, a);
+            paint.push((cs.clip_rect, shape));
+        }
+        let ghost = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("rforge_boot_leave"));
+        ctx.graphics_mut(|g| {
+            let list = g.entry(ghost);
+            for (clip, shape) in paint {
+                list.add(clip, shape);
+            }
+        });
+        ctx.request_repaint();
+        self.leave = Some((at, shapes));
     }
 
     fn enter(&mut self, next: Phase) {
@@ -140,7 +192,7 @@ impl Bootstrapper {
         let asset_prog = studio_content::download_progress();
         let pal = crate::studio_ui::theme::current();
 
-        egui::CentralPanel::default()
+        let boot_panel = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(pal.canvas))
             .show(ui, |ui| {
                 let screen = ui.available_rect_before_wrap();
@@ -474,6 +526,16 @@ impl Bootstrapper {
                     });
                 });
             });
+        // Keep the real painted frame so the hand-off can fade it out over the
+        // wizard. Only the Finalizing phase leads to Done, so capturing there is
+        // enough and costs nothing during the rest of the load.
+        if crate::motion::enabled() && matches!(self.phase, Phase::Finalizing(_)) {
+            let layer = boot_panel.response.layer_id;
+            let shapes = ctx.graphics(|g| {
+                g.get(layer).map(|l| l.all_entries().cloned().collect()).unwrap_or_default()
+            });
+            self.last_paint = Some((layer, shapes));
+        }
     }
 
     /// Draws the boot progress meter, chasing the real fraction instead of
@@ -573,6 +635,13 @@ impl Bootstrapper {
                 let api_ready = rustudio_core::api::is_loaded();
                 let elapsed = entered.elapsed();
                 if (api_ready && elapsed >= DONE_SETTLE_DELAY) || elapsed >= API_LOAD_SOFT_TIMEOUT {
+                    // Hand off with a cross-fade: keep the last painted loading
+                    // frame and fade it out over the wizard instead of cutting.
+                    if crate::motion::enabled() {
+                        if let Some((_, shapes)) = self.last_paint.take() {
+                            self.leave = Some((Instant::now(), shapes));
+                        }
+                    }
                     self.enter(Phase::Done);
                 }
             }

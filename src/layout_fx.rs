@@ -75,6 +75,9 @@ pub fn report_height(ctx: &Context, key: impl egui::AsId, natural: f32) {
     });
     if settling {
         ctx.request_repaint();
+        // A chrome height chase moves the dock but not the world: let the
+        // viewport rest on its cached texture while the ribbon settles.
+        crate::motion::mark_ui_anim(ctx);
     }
 }
 

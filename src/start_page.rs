@@ -1041,6 +1041,21 @@ impl Editor {
     }
 
     fn start_nav(&mut self, ui: &mut egui::Ui, todo: &mut Vec<Do>) {
+        // Reserve the account card + Settings at the foot of the rail *first*,
+        // with a bottom panel. A bottom panel always claims its space before the
+        // scroll area takes the rest, so the profile card can never be pushed
+        // below the viewport — the old bottom-up layout after the scroll let the
+        // card run off the bottom of the screen.
+        egui::Panel::bottom("start_nav_footer")
+            .show_separator_line(false)
+            .frame(egui::Frame::new().inner_margin(egui::Margin::ZERO))
+            .show(ui, |ui| {
+                ui.add_space(10.0);
+                self.start_account_footer(ui, todo);
+            });
+        // The product lockup above the actions, so the rail reads as a branded
+        // surface instead of a stack of buttons glued to the top edge.
+        self.start_rail_brand(ui);
         ui.spacing_mut().item_spacing.y = 0.0;
         let w = ui.available_width();
         if sidebar_action_button(ui, w, 38.0, "plus", "New Experience", true)
@@ -1096,8 +1111,10 @@ impl Editor {
             }
         }
         let m = crate::start_fx::metrics();
-        // Room for the account card and Settings at the foot of the rail.
-        let scroll_h = (ui.available_height() - 62.0 * m.scale).max(40.0);
+        // The footer panel already reserved the account card, so the scroll area
+        // simply fills the height that is left — no magic reservation that could
+        // overshoot and clip the card at the bottom of the screen.
+        let scroll_h = ui.available_height().max(40.0);
         // The active row's rect, so the highlight can travel to it after the
         // rows are laid out rather than being painted per row.
         let mut active_rect: Option<Rect> = None;
@@ -1185,10 +1202,21 @@ impl Editor {
                 }
                 crate::start_fx::nav_pill(ui.ctx(), active_rect);
             });
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            ui.add_space(2.0);
-            self.start_account_footer(ui, todo);
+    }
+
+    /// The product lockup at the top of the rail: the logo beside the name, above
+    /// the action buttons. Clean and compact so it fits the narrow rail at every
+    /// scale without crowding the buttons below it.
+    fn start_rail_brand(&mut self, ui: &mut egui::Ui) {
+        let m = crate::start_fx::metrics();
+        let pal = theme::current();
+        let logo = 26.0 * m.scale;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 9.0;
+            crate::icons::monogram(ui, logo);
+            ui.label(RichText::new("RForge").size(18.0 * m.scale).strong().color(pal.text));
         });
+        ui.add_space(14.0 * m.scale);
     }
 
     fn start_body(&mut self, ui: &mut egui::Ui, compact: bool, todo: &mut Vec<Do>) {

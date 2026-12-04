@@ -103,6 +103,9 @@ pub fn enter(ui: &Ui, key: &'static str) -> f32 {
     if t < 1.0 {
         // Time-driven, so it has to ask for its own frames (see docs/MOTION.md).
         ui.ctx().request_repaint();
+        // The world is not changing while the panel fades in: let the viewport
+        // reuse its cached scene texture instead of re-rendering every frame.
+        crate::motion::mark_ui_anim(ui.ctx());
     }
     t
 }
@@ -226,6 +229,7 @@ pub fn tick(
     });
     if animating {
         ctx.request_repaint();
+        crate::motion::mark_ui_anim(ctx);
     }
 }
 

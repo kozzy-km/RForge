@@ -5885,10 +5885,19 @@ impl RustudioApp {
             return;
         }
         #[cfg(target_os = "android")]
-        if self.bootstrapper.is_active() {
-            self.bootstrapper.show(&ctx, ui, &mut self.updater);
-            self.watchdog.complete();
-            return;
+        {
+            if self.bootstrapper.is_active() {
+                self.bootstrapper.show(&ctx, ui, &mut self.updater);
+                // If `show` just finished the load, do not return on a blank
+                // frame: fall through so the wizard draws this same frame under
+                // the fading loading screen, making the hand-off a cross-fade.
+                if self.bootstrapper.is_active() {
+                    self.watchdog.complete();
+                    return;
+                }
+            }
+            // Dissolve the finished loading screen over whatever draws next.
+            self.bootstrapper.show_leave(&ctx);
         }
         // First-launch setup owns the whole screen. It runs *instead of* the
         // Start Page rather than on top of it: laying out and painting a page
@@ -6909,6 +6918,9 @@ impl RustudioApp {
             self.dock.iter_all_tabs().map(|(_, tab)| tab.key()).collect();
         crate::panel_fx::tick(&ctx, &live, |key| self.ed.take_panel_paint(key));
         crate::exit_fx::tick(&ctx);
+        // Publish this frame's UI-animation marks for the viewport to read next
+        // frame (src/motion.rs): the 3D scene rests while only the chrome moves.
+        crate::motion::end_ui_anim_frame(&ctx);
         self.watchdog.complete();
     }
 

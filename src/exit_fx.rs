@@ -151,6 +151,7 @@ pub fn tick(ctx: &Context) {
     // is actually on screen, or an idle editor would repaint forever.
     if animating {
         ctx.request_repaint();
+        crate::motion::mark_ui_anim(ctx);
     }
 }
 

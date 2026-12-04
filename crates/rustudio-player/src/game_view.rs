@@ -2428,7 +2428,15 @@ impl Game {
         }
         size = size.map(|n| (n as f32 * scale).round().max(1.0) as u32);
         let sep_dragged = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("egui_dock_separator_dragged")).unwrap_or(false));
-        if sep_dragged && self.last_render_target[0] > 0 && self.last_render_target[1] > 0 {
+        // A UI-only animation frame (a panel fading in/out, the ribbon height
+        // chase, the tab pill sliding): the world has not changed, so reuse the
+        // last rendered scene texture instead of re-rendering it on the GPU every
+        // frame. Only while the doc + camera signature still matches, so a moved
+        // camera or an edited document always forces a fresh render.
+        let ui_anim = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("rforge_ui_anim_current")).unwrap_or(false));
+        let scene_sig = (self.doc.journal_end(), self.cam.pos, self.cam.forward());
+        let reuse_ui_anim = ui_anim && !playing && self.ui_anim_sig == Some(scene_sig);
+        if (sep_dragged || reuse_ui_anim) && self.last_render_target[0] > 0 && self.last_render_target[1] > 0 {
             size = self.last_render_target;
         }
         self.last_render_scale = scale;
@@ -2452,7 +2460,7 @@ impl Game {
         let vp_render = rustudio_core::bench::scope("vp_render");
         let no_world_gui_or_fx = self.gui.world_batches.is_empty()
             && self.effects.drawn().is_none_or(|f| f.draws.is_empty());
-        let cached_drag_tex = if sep_dragged && !self.is_playing() {
+        let cached_drag_tex = if (sep_dragged || reuse_ui_anim) && !playing {
             self.renderer.as_ref().and_then(|r| r.texture_id)
         } else {
             None
@@ -2492,6 +2500,11 @@ impl Game {
         }
         };
         drop(vp_render);
+        // Remember the world state the fresh texture depicts, so a later UI-only
+        // animation frame can tell whether it is still safe to reuse it.
+        if cached_drag_tex.is_none() && tex.is_some() {
+            self.ui_anim_sig = Some(scene_sig);
+        }
         if let Some(start) = quality_start {
             self.quality_cpu_ms = start.elapsed().as_secs_f32() * 1_000.0;
         }
