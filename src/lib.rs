@@ -51,6 +51,13 @@ pub mod android;
 pub mod editor_joystick;
 pub mod graphics_settings;
 pub mod mobile_windows;
+pub mod brand_paths;
+pub mod window_fx;
+pub mod list_fx;
+pub mod start_fx;
+/// The startup intro. Only Android shows it (see `App::frame`), but the module
+/// builds everywhere so its geometry and hand-over tests run in host CI.
+pub mod splash;
 pub mod perf_overlay;
 pub mod browser;
 pub use rustudio_player::{account, asset_report, emote_wheel, game, game_view, keys, offscreen, run_harness, player_app, play};

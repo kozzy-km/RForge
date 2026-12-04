@@ -836,9 +836,14 @@ impl Dialog {
     }
 
     pub fn ui(&mut self, ctx: &egui::Context) {
-        if !self.open {
+        // The dialog fades in and out. `phase` keeps reporting `Closing` for a
+        // beat after `open` goes false, which is what lets the exit play.
+        let (phase, phase_t) = crate::window_fx::phase(ctx, "studio_settings_dialog", self.open);
+        if phase == crate::window_fx::Phase::Absent {
             return;
         }
+        let live = phase == crate::window_fx::Phase::Live;
+        let opacity = crate::window_fx::opacity(phase, phase_t);
         let t = crate::studio_ui::theme::current();
         let screen = ctx.content_rect();
         let mut open = true;
@@ -862,15 +867,24 @@ impl Dialog {
                 .default_size(Vec2::new(920.0, 630.0).min(screen.size() - Vec2::splat(40.0)))
                 .default_pos(screen.center() - Vec2::new(460.0, 315.0).min(screen.size() * 0.5 - Vec2::splat(20.0)));
         }
+        if !live {
+            // No clicks, no drags and no close button while it leaves.
+            win = win.interactable(false);
+        }
         let mut close = false;
-        let resp = win.show(ctx, |ui| close = self.body(ui));
+        let resp = win.show(ctx, |ui| {
+            if opacity < 1.0 {
+                ui.multiply_opacity(opacity);
+            }
+            close = self.body(ui);
+        });
         if let Some(r) = &resp {
-            if !egui::Popup::is_any_open(ctx) {
+            if live && !egui::Popup::is_any_open(ctx) {
                 ctx.move_to_top(r.response.layer_id);
             }
         }
         self.rect = resp.map(|r| r.response.rect);
-        if !open || close {
+        if live && (!open || close) {
             self.open = false;
             self.editing = None;
             flush();
@@ -911,7 +925,7 @@ impl Dialog {
             te,
             egui::TextEdit::singleline(&mut search)
                 .id(egui::Id::new("studio_settings_search"))
-                .hint_text(egui::RichText::new("Search settings...").color(t.text_dim))
+                .hint_text(egui::RichText::new(rustudio_core::i18n::t("Search settings...")).color(t.text_dim))
                 .frame(egui::Frame::NONE)
                 .font(FontId::proportional(FONT))
                 .text_color(t.text),
@@ -1072,12 +1086,13 @@ impl Dialog {
             resp.clicked()
         };
         let by = full.max.y - 23.0;
-        let rw = ui.fonts_mut(|f| f.layout_no_wrap("Reset all settings".into(), font.clone(), t.text).size().x) + 18.0;
+        let reset_label = rustudio_core::i18n::t("Reset all settings").into_owned();
+        let rw = ui.fonts_mut(|f| f.layout_no_wrap(reset_label.clone(), font.clone(), t.text).size().x) + 18.0;
         if button(
             ui,
             Rect::from_center_size(Pos2::new(full.min.x + 10.0 + rw / 2.0, by), Vec2::new(rw, 26.0)),
             "studio_settings_reset",
-            "Reset all settings",
+            &reset_label,
             false,
         ) {
             self.confirm_reset = true;
@@ -1093,13 +1108,13 @@ impl Dialog {
                 toggle_r,
                 egui::Checkbox::new(
                     &mut self.show_inactive,
-                    egui::RichText::new("Show all (Luau settings())").size(DESC_FONT).color(t.text_muted),
+                    egui::RichText::new(rustudio_core::i18n::t("Show all (Luau settings())")).size(DESC_FONT).color(t.text_muted),
                 ),
             );
         }
         let close_r = Rect::from_center_size(Pos2::new(full.max.x - 10.0 - 40.0, by), Vec2::new(80.0, 26.0));
         self.hits.push((Hit::Close, close_r));
-        if button(ui, close_r, "studio_settings_close", "Close", false) {
+        if button(ui, close_r, "studio_settings_close", &rustudio_core::i18n::t("Close"), false) {
             close = true;
         }
         if self.confirm_reset {
@@ -1111,12 +1126,12 @@ impl Dialog {
     fn reset_confirm(&mut self, ctx: &egui::Context) {
         egui::Modal::new(egui::Id::new("studio_settings_reset_confirm")).show(ctx, |ui| {
             ui.set_width(320.0);
-            ui.label(egui::RichText::new("Reset Settings").strong());
+            ui.label(egui::RichText::new(rustudio_core::i18n::t("Reset Settings")).strong());
             ui.add_space(6.0);
-            ui.label("Reset every Studio setting to its default?");
+            ui.label(rustudio_core::i18n::t("Reset every Studio setting to its default?"));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.button("Reset All Settings").clicked() {
+                if ui.button(rustudio_core::i18n::t("Reset All Settings")).clicked() {
                     reset_all();
                     self.editing = None;
                     self.confirm_reset = false;
@@ -1535,19 +1550,19 @@ impl Dialog {
 
                 // Header + XML action bar
                 ui.label(
-                    egui::RichText::new("Themes")
+                    egui::RichText::new(rustudio_core::i18n::t("Themes"))
                         .font(FontId::new(16.0, egui::FontFamily::Name("bold".into())))
                         .color(t.text),
                 );
                 ui.label(
-                    egui::RichText::new("Switch between built-in palettes or import your own custom XML theme.")
+                    egui::RichText::new(rustudio_core::i18n::t("Switch between built-in palettes or import your own custom XML theme."))
                         .size(12.0)
                         .color(t.text_muted),
                 );
 
                 ui.horizontal_wrapped(|ui| {
                     let import_btn = egui::Button::new(
-                        egui::RichText::new("Import XML Theme File")
+                        egui::RichText::new(rustudio_core::i18n::t("Import XML Theme File"))
                             .size(12.0)
                             .color(t.text_on_accent),
                     )
@@ -1560,7 +1575,7 @@ impl Dialog {
                     }
 
                     let export_btn = egui::Button::new(
-                        egui::RichText::new("Export XML Documentation")
+                        egui::RichText::new(rustudio_core::i18n::t("Export XML Documentation"))
                             .size(12.0)
                             .color(t.text),
                     )
@@ -1607,7 +1622,7 @@ impl Dialog {
 
                 ui.add_space(2.0);
                 ui.label(
-                    egui::RichText::new("BUILT-IN THEMES")
+                    egui::RichText::new(rustudio_core::i18n::t("BUILT-IN THEMES"))
                         .font(FontId::new(10.5, egui::FontFamily::Name("bold".into())))
                         .color(t.text_dim),
                 );
@@ -1653,19 +1668,20 @@ impl Dialog {
                             let title_rect = p.text(
                                 title_pos,
                                 egui::Align2::LEFT_CENTER,
-                                name,
+                                rustudio_core::i18n::t(name),
                                 FontId::new(13.5, egui::FontFamily::Name("bold".into())),
                                 t.text,
                             );
-                            if let Some(b_text) = badge {
+                            if let Some(b_key) = badge {
+                                let b_text = rustudio_core::i18n::t(b_key);
                                 let bf = FontId::new(9.5, egui::FontFamily::Name("bold".into()));
-                                let bw = ui.fonts_mut(|f| f.layout_no_wrap(b_text.into(), bf.clone(), t.text_on_accent).size().x) + 10.0;
+                                let bw = ui.fonts_mut(|f| f.layout_no_wrap(b_text.to_string(), bf.clone(), t.text_on_accent).size().x) + 10.0;
                                 let br = Rect::from_min_size(
                                     Pos2::new(title_rect.max.x + 7.0, title_pos.y - 8.5),
                                     Vec2::new(bw, 17.0),
                                 );
                                 p.rect_filled(br, 4.0, pal.accent_secondary);
-                                p.text(br.center(), egui::Align2::CENTER_CENTER, b_text, bf, pal.canvas);
+                                p.text(br.center(), egui::Align2::CENTER_CENTER, b_text.as_ref(), bf, pal.canvas);
                             }
                             if selected {
                                 let cr = Rect::from_center_size(Pos2::new(r.max.x - 18.0, r.min.y + 18.0), Vec2::splat(18.0));
@@ -1693,7 +1709,7 @@ impl Dialog {
 
                 ui.add_space(6.0);
                 ui.label(
-                    egui::RichText::new("IMPORTED")
+                    egui::RichText::new(rustudio_core::i18n::t("IMPORTED"))
                         .font(FontId::new(10.5, egui::FontFamily::Name("bold".into())))
                         .color(t.text_dim),
                 );
@@ -1707,13 +1723,13 @@ impl Dialog {
                         .inner_margin(egui::Margin::symmetric(12, 12))
                         .show(ui, |ui| {
                             ui.label(
-                                egui::RichText::new("No custom XML themes imported yet.")
+                                egui::RichText::new(rustudio_core::i18n::t("No custom XML themes imported yet."))
                                     .size(12.5)
                                     .strong()
                                     .color(t.text_muted),
                             );
                             ui.label(
-                                egui::RichText::new("Click \"Export XML Documentation\" to generate a commented template covering every color token, customize it, then click \"Import XML Theme File\".")
+                                egui::RichText::new(rustudio_core::i18n::t("Click \"Export XML Documentation\" to generate a commented template covering every color token, customize it, then click \"Import XML Theme File\"."))
                                     .size(11.5)
                                     .color(t.text_dim),
                             );
@@ -1759,9 +1775,11 @@ impl Dialog {
 
                         // Name & author/base subtitle
                         let sub = if ct.author.is_empty() {
-                            format!("Base: {}", ct.base)
+                            rustudio_core::i18n::t("Base: {base}").replace("{base}", &ct.base)
                         } else {
-                            format!("By {}  ·  Base: {}", ct.author, ct.base)
+                            rustudio_core::i18n::t("By {author}  ·  Base: {base}")
+                                .replace("{author}", &ct.author)
+                                .replace("{base}", &ct.base)
                         };
                         p.text(
                             Pos2::new(r.min.x + 12.0, r.min.y + 19.0),
@@ -1799,9 +1817,9 @@ impl Dialog {
                         match theme::delete_imported_theme(&id) {
                             Ok(()) => {
                                 theme::apply_to_egui(ui.ctx());
-                                set_theme_status("Deleted imported theme.", false);
+                                set_theme_status(rustudio_core::i18n::t("Deleted imported theme."), false);
                             }
-                            Err(e) => set_theme_status(format!("Delete failed: {e}"), true),
+                            Err(e) => set_theme_status(rustudio_core::i18n::t("Delete failed: {error}").replace("{error}", &e), true),
                         }
                     }
                 }
@@ -1851,7 +1869,9 @@ impl Dialog {
             let disabled = locked || inactive.is_some();
             let mut note = rustudio_core::i18n::t(o.desc).into_owned();
             if let Some(e) = env {
-                note = format!("Set by {e} (the environment wins over this setting). {note}");
+                note = rustudio_core::i18n::t("Set by {env} (the environment wins over this setting). {note}")
+                    .replace("{env}", &e)
+                    .replace("{note}", &note);
             } else if let Some(reason) = inactive {
                 note = format!("{reason} {note}");
             }
@@ -1861,7 +1881,7 @@ impl Dialog {
             };
             if rs::restart_pending(o) {
                 desc_job.append(
-                    "[Restart required] ",
+                    &rustudio_core::i18n::t("[Restart required] "),
                     0.0,
                     egui::TextFormat {
                         font_id: FontId::proportional(DESC_FONT),
@@ -1956,7 +1976,10 @@ impl Dialog {
                             self.editing = None;
                         } else if te.lost_focus() || enter {
                             let tr = text.trim();
-                            if tr.is_empty() || tr.eq_ignore_ascii_case("unlimited") {
+                            if tr.is_empty()
+                                || tr.eq_ignore_ascii_case("unlimited")
+                                || tr.eq_ignore_ascii_case(&rustudio_core::i18n::t("Unlimited"))
+                            {
                                 rs::set_choice(o.key, "unlimited", items[0].0);
                             } else if let Some(f) = rs::parse_fps(tr) {
                                 rs::set_choice(o.key, &fmt(f), items[0].0);
@@ -1966,7 +1989,10 @@ impl Dialog {
                             self.editing = Some((ei, text));
                         }
                     } else {
-                        let label = current.map_or_else(|| "Unlimited".to_string(), |f| format!("{} FPS", fmt(f)));
+                        let label = current.map_or_else(
+                            || rustudio_core::i18n::t("Unlimited").into_owned(),
+                            |f| rustudio_core::i18n::t("{fps} FPS").replace("{fps}", &fmt(f)),
+                        );
                         p.text(Pos2::new(vx + 3.0, top.center().y), egui::Align2::LEFT_CENTER, label, font.clone(), tc);
                         let on_arrow = ui.input(|inp| inp.pointer.interact_pos()).is_some_and(|q| arrow.contains(q));
                         if vresp.clicked() && !on_arrow && !disabled {
@@ -2023,7 +2049,7 @@ impl Dialog {
                         if o.key == "ui_scale" && val != "auto" {
                             if let Ok(pct) = val.parse::<f32>() {
                                 if (pct / 100.0) < min_comfortable_scale {
-                                    return format!("{label} (too small for your screen)");
+                                    return rustudio_core::i18n::t("{label} (too small for your screen)").replace("{label}", label);
                                 }
                             }
                         }
@@ -2034,7 +2060,11 @@ impl Dialog {
                         .map(|x| fmt_item(x.0, x.1))
                         .unwrap_or_else(|| {
                             if o.key == "ui_scale" {
-                                rs::ui_scale().map_or_else(|| "Auto".into(), |s| format!("{:.0}% (Custom)", s * 100.0))
+                                rs::ui_scale().map_or_else(
+                                    || rustudio_core::i18n::t("Auto").into_owned(),
+                                    |s| rustudio_core::i18n::t("{percent}% (Custom)")
+                                        .replace("{percent}", &format!("{:.0}", s * 100.0)),
+                                )
                             } else {
                                 String::new()
                             }
@@ -2109,7 +2139,7 @@ impl Dialog {
                             self.editing = Some((ei, text));
                         }
                     } else {
-                        let (lbl, col) = if path.is_empty() { ("(off)".to_string(), t.text_dim) } else { (path.clone(), tc) };
+                        let (lbl, col) = if path.is_empty() { (rustudio_core::i18n::t("(off)").into_owned(), t.text_dim) } else { (path.clone(), tc) };
                         p.text(Pos2::new(vx + 3.0, top.center().y), egui::Align2::LEFT_CENTER, lbl, font.clone(), col);
                         if vresp.clicked() {
                             self.editing = Some((ei, path));
@@ -2196,18 +2226,18 @@ impl Dialog {
             if !state.status.is_empty() && state.status.contains('@') {
                 state.status.clone()
             } else if let Some(u) = state.username.as_deref().filter(|u| !u.is_empty()) {
-                format!("Connected as @{u}")
+                rustudio_core::i18n::t("Connected as @{user}").replace("{user}", u)
             } else if !state.status.is_empty() {
                 state.status.clone()
             } else {
-                "Connected".to_string()
+                rustudio_core::i18n::t("Connected").into_owned()
             }
         } else if !state.status.is_empty() {
             state.status.clone()
         } else if state.busy {
-            "Connecting...".to_string()
+            rustudio_core::i18n::t("Connecting...").into_owned()
         } else {
-            "Not connected".to_string()
+            rustudio_core::i18n::t("Not connected").into_owned()
         };
 
         let dot_color = if state.is_error {
@@ -2262,7 +2292,7 @@ impl Dialog {
         p.text(
             Pos2::new(content_x + 15.0, header_cy),
             egui::Align2::LEFT_CENTER,
-            "Discord Account",
+            rustudio_core::i18n::t("Discord Account"),
             FontId::new(FONT, egui::FontFamily::Name("bold".into())),
             t.text,
         );
@@ -2272,7 +2302,7 @@ impl Dialog {
         p.galley(Pos2::new(content_x, status_y), status_galley, status_color);
 
         let btn_top = status_y + status_h + 8.0;
-        let connect_label = if state.is_error { "Reconnect" } else { "Connect Discord" };
+        let connect_label = if state.is_error { rustudio_core::i18n::t("Reconnect") } else { rustudio_core::i18n::t("Connect Discord") };
         let connect_w = ui
             .fonts_mut(|f| f.layout_no_wrap(connect_label.to_string(), font.clone(), t.text).size().x)
             + 22.0;
@@ -2300,7 +2330,7 @@ impl Dialog {
         }
 
         if state.connected || state.has_tokens {
-            let disc_label = "Disconnect";
+            let disc_label = rustudio_core::i18n::t("Disconnect");
             let disc_w = ui
                 .fonts_mut(|f| f.layout_no_wrap(disc_label.to_string(), font.clone(), t.text).size().x)
                 + 20.0;

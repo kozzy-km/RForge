@@ -198,6 +198,9 @@ struct InsertClassCache {
     initialized: bool,
     /// Cached `(class_name, category)` pairs already filtered and sorted for `query`.
     entries: Vec<(&'static str, &'static str)>,
+    /// The previous result set, so rows that stopped matching can still be drawn
+    /// by name while they collapse out.
+    prev: Vec<(&'static str, &'static str)>,
 }
 
 /// StarterPlayer.GameSettingsAvatar (Enum.GameAvatarType): R6 0, R15 1, PlayerChoice 2.
@@ -395,6 +398,7 @@ impl Editor {
             at,
             query: String::new(),
             opened_frame: self.game.frame_no,
+            scroll: 0.0,
         });
     }
 
@@ -403,13 +407,28 @@ impl Editor {
     pub fn insert_popup_ui(&mut self, ctx: &egui::Context) {
         self.studio_tools_windows_ui(ctx);
         self.anim_and_avatar_windows_ui(ctx);
-        let anim_id = egui::Id::new("insert_object_popup_appear");
-        let Some(mut pop) = self.ui.insert_popup.take() else {
-            // Reset to 0.0 with duration 0.0 (zero idle repaints).
-            let _ = ctx.animate_bool_with_time(anim_id, false, 0.0);
+        // Entrance and exit both come from window_fx, so the popup fades out
+        // instead of blinking away, and the motion switch reaches it.
+        let live = self.ui.insert_popup.is_some();
+        let (phase, phase_t) = crate::window_fx::phase(ctx, "insert_object_popup", live);
+        if phase == crate::window_fx::Phase::Absent {
+            self.ui.insert_popup_ghost = None;
+            crate::list_fx::forget("insert_object_list");
             return;
+        }
+        let mut pop = if live {
+            match self.ui.insert_popup.take() {
+                Some(p) => p,
+                None => return,
+            }
+        } else {
+            match self.ui.insert_popup_ghost.clone() {
+                Some(p) => p,
+                None => return,
+            }
         };
-        let appear_ease = ease_out_cubic(ctx.animate_bool_with_time(anim_id, true, PANEL_ANIM_SECS));
+        let appear_ease = if live { phase_t } else { 1.0 };
+        let opacity = crate::window_fx::opacity(phase, phase_t);
         let mut chosen: Option<String> = None;
         let mut close = false;
         let screen = ctx.content_rect().shrink(8.0);
@@ -419,21 +438,29 @@ impl Editor {
             pop.at.x.clamp(screen.min.x, (screen.max.x - popup_w - 16.0).max(screen.min.x)),
             pop.at.y.clamp(screen.min.y, (screen.max.y - (max_list_h + 44.0).min(screen.height())).max(screen.min.y)),
         );
-        let anim_pos = egui::pos2(clamped_pos.x, clamped_pos.y - (1.0 - appear_ease) * 6.0);
+        // Rises on the way in, sinks a touch on the way out.
+        let drift = if live {
+            -6.0 * (1.0 - appear_ease)
+        } else {
+            4.0 * (1.0 - opacity)
+        };
+        let anim_pos = egui::pos2(clamped_pos.x, clamped_pos.y + drift);
         let full_screen = ctx.content_rect();
         let backdrop = egui::Area::new(egui::Id::new("insert_object_popup_backdrop"))
             .order(egui::Order::Foreground)
+            .interactable(live)
             .fixed_pos(full_screen.min)
             .show(ctx, |ui| {
                 ui.allocate_exact_size(full_screen.size(), Sense::click_and_drag()).1
             });
         let area = egui::Area::new(egui::Id::new("insert_object_popup"))
             .order(egui::Order::Foreground)
+            .interactable(live)
             .fixed_pos(anim_pos)
             .show(ctx, |ui| {
                 ui.ctx().move_to_top(ui.layer_id());
-                if appear_ease < 0.999 {
-                    ui.multiply_opacity(0.25 + 0.75 * appear_ease);
+                if opacity < 0.999 {
+                    ui.multiply_opacity(opacity);
                 }
                 let pal = crate::studio_ui::theme::current();
                 egui::Frame::popup(ui.style())
@@ -444,7 +471,7 @@ impl Editor {
                     ui.set_width(popup_w);
                     let r = ui.add(
                         egui::TextEdit::singleline(&mut pop.query)
-                            .hint_text("Search object")
+                            .hint_text(rustudio_core::i18n::t("Search object"))
                             .desired_width((popup_w - 10.0).max(120.0)),
                     );
                     self.ui_rects.insert("insert.search", r.rect);
@@ -496,6 +523,10 @@ impl Editor {
                             cache.meta_len = meta_len;
                             cache.api_ready = api_ready;
                             cache.initialized = true;
+                            // Two statements: `cache` is a RefMut, so its fields
+                            // cannot be borrowed separately in one expression.
+                            let prev = cache.entries.clone();
+                            cache.prev = prev;
                             cache.entries.clear();
                             let cat_of = |c: &str| -> &'static str {
                                 meta.get(c)
@@ -544,72 +575,128 @@ impl Editor {
                                 .or_else(|| cache.entries.first().map(|(c, _)| *c))
                                 .map(str::to_string);
                         }
-                        egui::ScrollArea::vertical().max_height(max_list_h).show(ui, |ui| {
-                            if !suggested.is_empty() {
-                                ui.label(RichText::new("Suggested").color(pal.text_muted));
-                                for &c in suggested {
-                                    let (r, resp) = ui.allocate_exact_size(Vec2::new(230.0, 22.0), Sense::click());
-                                    if resp.hovered() {
-                                        ui.painter().rect_filled(r, 4.0, pal.hover);
+                        // Rows collapse out and cascade in instead of teleporting
+                        // when the query changes (src/list_fx.rs).
+                        let visible: Vec<(&'static str, &'static str)> = cache
+                            .entries
+                            .iter()
+                            .take(400)
+                            .filter(|(c, _)| suggested.is_empty() || !suggested.contains(c))
+                            .copied()
+                            .collect();
+                        let mut order: Vec<u64> = suggested.iter().map(|c| crate::list_fx::key(c)).collect();
+                        order.extend(visible.iter().map(|(c, _)| crate::list_fx::key(c)));
+                        let fx = crate::list_fx::rows(ui.ctx(), "insert_object_list", &order);
+                        let mut presence: std::collections::HashMap<u64, (f32, bool)> =
+                            std::collections::HashMap::with_capacity(fx.len());
+                        let mut slots: Vec<(u64, f32, bool)> = Vec::with_capacity(fx.len());
+                        for row in fx {
+                            presence.insert(row.key, (row.t, row.leaving));
+                            slots.push((row.key, row.t, row.leaving));
+                        }
+                        // Leaving rows keep their place, looked up from the previous
+                        // result set, so the rows below slide up rather than swap.
+                        let name_of = |k: u64| -> Option<&'static str> {
+                            cache.prev.iter().find(|(c, _)| crate::list_fx::key(c) == k).map(|(c, _)| *c)
+                        };
+                        const ROW_H: f32 = 22.0;
+                        let mut last: &str = "";
+                        let mut suggested_shown = false;
+                        let scroll = egui::ScrollArea::vertical()
+                            .max_height(max_list_h)
+                            .show(ui, |ui| {
+                                ui.set_min_width(230.0);
+                                for (k, t, leaving) in slots {
+                                    let h = ROW_H * t;
+                                    if h < 0.6 {
+                                        continue;
                                     }
-                                    let icon = egui::Rect::from_min_size(r.min + Vec2::new(2.0, 3.0), Vec2::splat(16.0));
-                                    crate::icons::paint_class_icon(ui.painter(), icon, c);
-                                    ui.painter().text(
-                                        egui::pos2(r.min.x + 24.0, r.center().y),
+                                    let Some(c) = visible
+                                        .iter()
+                                        .find(|(c, _)| crate::list_fx::key(c) == k)
+                                        .map(|(c, _)| *c)
+                                        .or_else(|| name_of(k))
+                                    else {
+                                        continue;
+                                    };
+                                    let is_suggested = !leaving && suggested.contains(&c);
+                                    if is_suggested && !suggested_shown {
+                                        suggested_shown = true;
+                                        ui.label(RichText::new(rustudio_core::i18n::t("Suggested"))
+                                            .color(pal.text_muted));
+                                    }
+                                    if !is_suggested && !leaving && q_empty {
+                                        let cat = visible
+                                            .iter()
+                                            .find(|(n, _)| *n == c)
+                                            .map(|(_, k)| *k)
+                                            .unwrap_or("Other");
+                                        if cat != last {
+                                            last = cat;
+                                            ui.label(RichText::new(cat).color(pal.text_muted));
+                                        }
+                                    }
+                                    let sense = if leaving || !live {
+                                        Sense::hover()
+                                    } else {
+                                        Sense::click()
+                                    };
+                                    let (slot, resp) = ui.allocate_exact_size(Vec2::new(230.0, h), sense);
+                                    let mut p = ui.painter().clone();
+                                    if t < 0.999 {
+                                        p.set_opacity(t);
+                                    }
+                                    let inner = egui::Rect::from_min_size(
+                                        slot.min,
+                                        Vec2::new(slot.width(), ROW_H),
+                                    );
+                                    if resp.hovered() && !leaving {
+                                        p.rect_filled(inner, 4.0, pal.hover);
+                                    }
+                                    let icon = egui::Rect::from_min_size(
+                                        inner.min + Vec2::new(2.0, 3.0),
+                                        Vec2::splat(16.0),
+                                    );
+                                    crate::icons::paint_class_icon(&p, icon, c);
+                                    p.text(
+                                        egui::pos2(inner.min.x + 24.0, inner.center().y),
                                         egui::Align2::LEFT_CENTER,
                                         c,
                                         egui::FontId::proportional(13.0),
                                         pal.text,
                                     );
-                                    if resp.clicked() {
+                                    if resp.clicked() && live && !leaving {
                                         chosen = Some(c.to_string());
                                     }
                                 }
-                                ui.add_space(4.0);
-                            }
-                            let mut last: &str = "";
-                            for &(c, k) in cache.entries.iter().take(400) {
-                                if !suggested.is_empty() && suggested.contains(&c) {
-                                    continue;
+                                if cache.entries.is_empty() && cache.prev.is_empty() && !pop.query.is_empty() {
+                                    ui.label(RichText::new(rustudio_core::i18n::t("No matches")).color(pal.text_muted));
                                 }
-                                if q_empty && k != last {
-                                    ui.label(RichText::new(k).color(pal.text_muted));
-                                    last = k;
-                                }
-                                let (r, resp) = ui.allocate_exact_size(Vec2::new(230.0, 22.0), Sense::click());
-                                if resp.hovered() {
-                                    ui.painter().rect_filled(r, 4.0, pal.hover);
-                                }
-                                let icon = egui::Rect::from_min_size(r.min + Vec2::new(2.0, 3.0), Vec2::splat(16.0));
-                                crate::icons::paint_class_icon(ui.painter(), icon, c);
-                                ui.painter().text(
-                                    egui::pos2(r.min.x + 24.0, r.center().y),
-                                    egui::Align2::LEFT_CENTER,
-                                    c,
-                                    egui::FontId::proportional(13.0),
-                                    pal.text,
-                                );
-                                if resp.clicked() {
-                                    chosen = Some(c.to_string());
-                                }
-                            }
-                        });
+                            });
+                        pop.scroll = scroll.state.offset.y;
                     });
                 });
             });
-        let can_dismiss = pop.opened_frame + 1 < self.game.frame_no;
+        let can_dismiss = live && pop.opened_frame + 1 < self.game.frame_no;
         let outside = can_dismiss
             && (backdrop.inner.clicked()
                 || backdrop.inner.drag_started()
                 || (ctx.input(|i| i.pointer.any_pressed())
                     && !ctx.pointer_interact_pos().is_some_and(|p| area.response.rect.contains(p))));
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) || outside {
+        if live && (ctx.input(|i| i.key_pressed(egui::Key::Escape)) || outside) {
             close = true;
         }
+        let chose = chosen.is_some();
         if let Some(c) = chosen {
             self.insert_class(&c, pop.parent);
-        } else if !close {
+        }
+        if live && !close && !chose {
             self.ui.insert_popup = Some(pop);
+        } else {
+            // Every other way out — dismissed, chosen, or already fading — hands
+            // the popup to the ghost so its exit actually plays. Dropping it here
+            // would leave window_fx reporting `Closing` with nothing to draw.
+            self.ui.insert_popup_ghost = Some(pop);
         }
     }
 

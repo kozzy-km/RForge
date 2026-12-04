@@ -51,6 +51,47 @@ pub const ENTER: f32 = 0.55;
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 
+/// Test-only access to the global switch, shared by every module whose tests
+/// depend on it. Cargo runs tests in parallel threads, so a test that turns
+/// motion off must hold [`test_support::toggle_guard`] or it will flake the
+/// animation tests running beside it.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::sync::{Mutex, MutexGuard};
+
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    pub fn toggle_guard() -> MutexGuard<'static, ()> {
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_enabled(on: bool) {
+        super::ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Hold the lock *and* pin the switch for the duration of a test, restoring
+    /// it on drop. Every test whose behaviour depends on the switch must use
+    /// this: taking the lock only in the test that turns motion *off* still
+    /// leaves the tests beside it reading whatever value that one left behind.
+    pub struct Pinned {
+        _lock: MutexGuard<'static, ()>,
+        prev: bool,
+    }
+
+    impl Drop for Pinned {
+        fn drop(&mut self) {
+            set_enabled(self.prev);
+        }
+    }
+
+    pub fn pin(on: bool) -> Pinned {
+        let lock = toggle_guard();
+        let prev = super::enabled();
+        set_enabled(on);
+        Pinned { _lock: lock, prev }
+    }
+}
+
 /// Re-reads the user's preference. Called once per frame (a single lock read),
 /// never per widget.
 pub fn refresh() {
@@ -190,6 +231,105 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Multiply a colour's alpha, for fades.
+/// A real radial gradient, as a triangle fan with per-vertex alpha.
+///
+/// Stacked translucent circles read as visible rings on a phone panel, which is
+/// what makes a "glow" look cheap. This interpolates alpha across the radius
+/// instead, so the falloff is continuous and there is no banding. Four rings
+/// approximate a smooth shoulder; 48 segments keep the rim round at any size.
+///
+/// `peak` is the opacity at the centre (0..1). Nothing is drawn at `peak <= 0`.
+pub fn radial_glow(p: &egui::Painter, center: Pos2, radius: f32, color: Color32, peak: f32) {
+    if peak <= 0.002 || radius <= 0.5 || color.a() == 0 {
+        return;
+    }
+    const SEG: usize = 48;
+    const RINGS: [(f32, f32); 4] = [(0.0, 1.0), (0.30, 0.62), (0.60, 0.22), (1.0, 0.0)];
+    let mut mesh = egui::epaint::Mesh::default();
+    for (frac, mul) in RINGS {
+        let r = radius * frac;
+        let col = fade(color, peak * mul);
+        if frac == 0.0 {
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: center,
+                uv: egui::epaint::WHITE_UV,
+                color: col,
+            });
+            continue;
+        }
+        for s in 0..SEG {
+            let a = std::f32::consts::TAU * (s as f32 / SEG as f32);
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: center + egui::vec2(a.cos(), a.sin()) * r,
+                uv: egui::epaint::WHITE_UV,
+                color: col,
+            });
+        }
+    }
+    // Centre fan, then a quad strip between each pair of rings.
+    for s in 0..SEG {
+        let n = (s + 1) % SEG;
+        mesh.indices.extend_from_slice(&[0, 1 + s as u32, 1 + n as u32]);
+    }
+    for ring in 0..2 {
+        let a0 = 1 + ring * SEG;
+        let b0 = a0 + SEG;
+        for s in 0..SEG {
+            let n = (s + 1) % SEG;
+            let (a, an) = (a0 + s, a0 + n);
+            let (b, bn) = (b0 + s, b0 + n);
+            mesh.indices.extend_from_slice(&[
+                a as u32, b as u32, bn as u32,
+                a as u32, bn as u32, an as u32,
+            ]);
+        }
+    }
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// A vertical (or horizontal, with `horizontal`) two-colour gradient fill.
+/// Two triangles, so it costs the same as a flat rect.
+pub fn gradient(p: &egui::Painter, r: Rect, from: Color32, to: Color32, horizontal: bool) {
+    if r.width() <= 0.0 || r.height() <= 0.0 {
+        return;
+    }
+    let (a, b, c, d) = if horizontal {
+        (from, to, to, from)
+    } else {
+        (from, from, to, to)
+    };
+    let mut mesh = egui::epaint::Mesh::default();
+    for (pos, color) in [
+        (r.min, a),
+        (egui::pos2(r.max.x, r.min.y), b),
+        (r.max, c),
+        (egui::pos2(r.min.x, r.max.y), d),
+    ] {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos,
+            uv: egui::epaint::WHITE_UV,
+            color,
+        });
+    }
+    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// Per-item progress for a list that appears or leaves as a group.
+///
+/// `t` is the group's 0..1 clock; item `i` of `n` starts at `spread * i / n` and
+/// then runs for the remaining `1 - spread` of the clock. With `spread == 0`
+/// every item moves together. The result is eased, so callers can use it
+/// directly as an opacity or a slide fraction.
+pub fn stagger(i: usize, n: usize, t: f32, spread: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if spread <= 0.0 || n <= 1 {
+        return out_cubic(t);
+    }
+    let lead = spread * (i as f32 / (n - 1) as f32).clamp(0.0, 1.0);
+    out_cubic(((t - lead) / (1.0 - spread)).clamp(0.0, 1.0))
+}
+
 /// Scale a colour's opacity by `t`, preserving its hue.
 ///
 /// `Color32` stores **premultiplied** alpha, so multiplying all four channels is
@@ -287,14 +427,8 @@ pub fn shadow(r: Rect, t: f32, radius: u8, color: Color32) -> Option<egui::epain
 mod tests {
     use super::*;
 
-    /// Tests that read or flip the global motion toggle take this lock: cargo
-    /// runs tests in parallel threads, so the passthrough test could otherwise
-    /// disable motion underneath a running animation test and flake it.
-    static TOGGLE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    fn toggle_guard() -> std::sync::MutexGuard<'static, ()> {
-        TOGGLE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-    }
+    /// Shared with the other modules' tests (see `motion::test_support`).
+    use super::test_support::toggle_guard;
 
     #[test]
     fn easing_endpoints_are_exact() {

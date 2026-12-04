@@ -67,6 +67,26 @@ impl Bootstrapper {
         }
     }
 
+    /// Advance the state machine without drawing anything.
+    ///
+    /// The startup intro runs the load behind itself on repeat launches, so the
+    /// loading screen is only ever seen when it actually needs an answer.
+    pub fn tick_background(&mut self, updater: &Updater) {
+        if self.phase != Phase::Done {
+            self.tick(updater);
+        }
+    }
+
+    /// True when the bootstrapper is waiting on the user (an update prompt, a
+    /// failed update, an offline asset error). The intro must hand over to it
+    /// instead of holding the logo forever.
+    pub fn needs_answer(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::UpdatePrompt | Phase::UpdateFailed | Phase::AssetsOffline(_) | Phase::UpdateInstalled
+        )
+    }
+
     pub fn is_active(&self) -> bool {
         self.phase != Phase::Done
     }
@@ -129,9 +149,16 @@ impl Bootstrapper {
                 let anim = crate::motion::enabled();
 
                 // Full-screen canvas: the boot screen owns the whole viewport
-                // instead of floating a card in the middle of it.
+                // instead of floating a card in the middle of it. A two-colour
+                // vertical falloff gives the flat panel some depth without
+                // looking like a stock gradient.
                 let painter = ui.painter().clone();
-                painter.rect_filled(screen, CornerRadius::ZERO, pal.canvas);
+                let floor = crate::motion::mix(
+                    pal.canvas,
+                    Color32::BLACK,
+                    if pal.is_light { 0.05 } else { 0.22 },
+                );
+                crate::motion::gradient(&painter, screen, pal.canvas, floor, false);
 
                 // Responsive hero. The mark scales with the viewport so it reads
                 // as a splash on a tablet and still fits a small phone.
@@ -154,15 +181,18 @@ impl Bootstrapper {
                         | Phase::DownloadingAssets
                         | Phase::Finalizing(_)
                 );
-                // Breathing glow behind the mark: four translucent discs, one
-                // slow sine. Stands still when motion is off or work is done.
-                let breath = if busy && anim { (elapsed * 1.5).sin() * 0.5 + 0.5 } else { 0.5 };
-                for i in (1..=4).rev() {
-                    let k = i as f32;
-                    let r = mark_h * (0.60 + k * 0.26 + breath * 0.05);
-                    let a = 0.085 * boot_t * (1.0 - k / 5.0);
-                    painter.circle_filled(hero, r, crate::motion::fade(pal.accent_hero, a));
-                }
+                // One real radial gradient behind the mark, breathing slowly.
+                // Stacked translucent circles used to sit here and read as
+                // visible rings on a phone panel; a per-vertex alpha falloff has
+                // no banding, so it looks like light rather than a stack of discs.
+                let breath = if busy && anim { (elapsed * 1.1).sin() * 0.5 + 0.5 } else { 0.5 };
+                crate::motion::radial_glow(
+                    &painter,
+                    hero,
+                    mark_h * (1.45 + breath * 0.10),
+                    pal.accent_hero,
+                    (0.085 + breath * 0.025) * boot_t,
+                );
 
                 let inner = Rect::from_min_size(
                     Pos2::new(screen.center().x - col_w * 0.5, screen.min.y + top_pad),
@@ -190,21 +220,30 @@ impl Bootstrapper {
                             Phase::CheckingUpdates | Phase::CheckingAssets
                         );
                         if indeterminate && anim {
+                            // A comet arc: the tail fades out along its length,
+                            // so it reads as motion rather than a rotating
+                            // bracket. Segments are cheap and need no mesh.
                             let p = ui.painter();
-                            let radius = mark_h * 0.78;
-                            let spin = elapsed * 2.1;
-                            let steps = 28;
-                            let span = std::f32::consts::TAU * 0.30;
-                            let pts: Vec<Pos2> = (0..=steps)
-                                .map(|s| {
-                                    let a = spin + span * (s as f32 / steps as f32);
-                                    hero + Vec2::new(a.cos(), a.sin()) * radius
-                                })
-                                .collect();
-                            p.add(egui::Shape::line(
-                                pts,
-                                Stroke::new(2.0, crate::motion::fade(pal.accent_hero, 0.55 * boot_t)),
-                            ));
+                            let radius = mark_h * 0.80;
+                            let spin = elapsed * 2.0;
+                            let steps = 22;
+                            let span = std::f32::consts::TAU * 0.34;
+                            let width = (mark_h * 0.022).clamp(1.5, 3.0);
+                            for s in 0..steps {
+                                let f0 = s as f32 / steps as f32;
+                                let f1 = (s + 1) as f32 / steps as f32;
+                                let a0 = spin + span * f0;
+                                let a1 = spin + span * f1;
+                                // Head at f1, tail at f0.
+                                let a = 0.62 * f1 * f1 * boot_t;
+                                p.line_segment(
+                                    [
+                                        hero + Vec2::new(a0.cos(), a0.sin()) * radius,
+                                        hero + Vec2::new(a1.cos(), a1.sin()) * radius,
+                                    ],
+                                    Stroke::new(width, crate::motion::fade(pal.accent_hero, a)),
+                                );
+                            }
                         }
 
                         ui.add_space(18.0);

@@ -727,3 +727,57 @@ def register(add):
         "첫 실행 시의 환영 창을 다시 엽니다: 테마, 화면 크기, 마우스와 터치패드.",
         "重新打开首次启动的欢迎窗口：主题、屏幕大小、鼠标与触摸板。")
     add("Drag to move", "Arrastra para mover", "Arraste para mover", "Glisser pour déplacer", "Zum Verschieben ziehen", "Trascina per spostare", "Перетащите, чтобы переместить", "ドラッグして移動", "드래그하여 이동", "拖动以移动")
+    # Settings dialog chrome, Themes page and the Discord card.
+    add("Search settings...", "Buscar ajustes...", "Buscar configurações...", "Rechercher des paramètres...", "Einstellungen suchen...", "Cerca impostazioni...", "Поиск настроек...", "設定を検索...", "설정 검색...", "搜索设置...")
+    add("Reset all settings", "Restablecer todos los ajustes", "Redefinir todas as configurações", "Réinitialiser tous les paramètres", "Alle Einstellungen zurücksetzen", "Ripristina tutte le impostazioni", "Сбросить все настройки", "すべての設定をリセット", "모든 설정 초기화", "重置所有设置")
+    add("Show all (Luau settings())", "Mostrar todo (Luau settings())", "Mostrar tudo (Luau settings())", "Tout afficher (Luau settings())", "Alle anzeigen (Luau settings())", "Mostra tutto (Luau settings())", "Показать всё (Luau settings())", "すべて表示 (Luau settings())", "모두 표시 (Luau settings())", "显示全部 (Luau settings())")
+    add("Reset Settings", "Restablecer ajustes", "Redefinir configurações", "Réinitialiser les paramètres", "Einstellungen zurücksetzen", "Ripristina impostazioni", "Сброс настроек", "設定をリセット", "설정 초기화", "重置设置")
+    add("Reset every Studio setting to its default?", "¿Restablecer todos los ajustes de Studio a sus valores predeterminados?", "Redefinir todas as configurações do Studio para o padrão?", "Réinitialiser tous les paramètres de Studio à leurs valeurs par défaut ?", "Alle Studio-Einstellungen auf die Standardwerte zurücksetzen?", "Ripristinare tutte le impostazioni di Studio ai valori predefiniti?", "Сбросить все настройки Studio к значениям по умолчанию?", "Studio のすべての設定を既定値に戻しますか?", "모든 Studio 설정을 기본값으로 되돌릴까요?", "将所有 Studio 设置重置为默认值?")
+    add("Reset All Settings", "Restablecer todos", "Redefinir tudo", "Tout réinitialiser", "Alle zurücksetzen", "Ripristina tutto", "Сбросить всё", "すべてリセット", "모두 초기화", "全部重置")
+    add("Switch between built-in palettes or import your own custom XML theme.", "Cambia entre paletas integradas o importa tu propio tema XML personalizado.", "Alterne entre paletas integradas ou importe seu próprio tema XML personalizado.", "Passez d'une palette intégrée à l'autre ou importez votre propre thème XML personnalisé.", "Zwischen integrierten Paletten wechseln oder ein eigenes XML-Design importieren.", "Passa tra le tavolozze integrate o importa il tuo tema XML personalizzato.", "Переключайтесь между встроенными палитрами или импортируйте свою тему XML.", "組み込みパレットを切り替えるか、独自の XML テーマをインポートします。", "기본 팔레트를 전환하거나 사용자 XML 테마를 가져오세요.", "切换内置配色，或导入你自己的 XML 主题。")
+    add("Import XML Theme File", "Importar archivo de tema XML", "Importar arquivo de tema XML", "Importer un fichier de thème XML", "XML-Design-Datei importieren", "Importa file tema XML", "Импорт файла темы XML", "XML テーマファイルをインポート", "XML 테마 파일 가져오기", "导入 XML 主题文件")
+    add("Export XML Documentation", "Exportar documentación XML", "Exportar documentação XML", "Exporter la documentation XML", "XML-Dokumentation exportieren", "Esporta documentazione XML", "Экспорт документации XML", "XML ドキュメントをエクスポート", "XML 문서 내보내기", "导出 XML 文档")
+    add("BUILT-IN THEMES", "TEMAS INTEGRADOS", "TEMAS INTEGRADOS", "THÈMES INTÉGRÉS", "INTEGRIERTE DESIGNS", "TEMI INTEGRATI", "ВСТРОЕННЫЕ ТЕМЫ", "組み込みテーマ", "기본 테마", "内置主题")
+    add("DEFAULT", "PREDETERMINADO", "PADRÃO", "PAR DÉFAUT", "STANDARD", "PREDEFINITO", "ПО УМОЛЧАНИЮ", "既定", "기본", "默认")
+    add("NEW!", "¡NUEVO!", "NOVO!", "NOUVEAU !", "NEU!", "NOVITÀ!", "НОВОЕ!", "新登場!", "신규!", "新!")
+    add("IMPORTED", "IMPORTADOS", "IMPORTADOS", "IMPORTÉS", "IMPORTIERT", "IMPORTATI", "ИМПОРТИРОВАННЫЕ", "インポート済み", "가져옴", "已导入")
+    add("No custom XML themes imported yet.", "Aún no hay temas XML personalizados importados.", "Nenhum tema XML personalizado importado ainda.", "Aucun thème XML personnalisé importé pour le moment.", "Noch keine eigenen XML-Designs importiert.", "Nessun tema XML personalizzato importato.", "Пользовательские темы XML пока не импортированы.", "カスタム XML テーマはまだインポートされていません。", "아직 가져온 사용자 XML 테마가 없습니다.", "尚未导入自定义 XML 主题。")
+    add("Click \"Export XML Documentation\" to generate a commented template covering every color token, customize it, then click \"Import XML Theme File\".",
+        "Haz clic en \"Exportar documentación XML\" para generar una plantilla comentada con cada token de color, personalízala y luego haz clic en \"Importar archivo de tema XML\".",
+        "Clique em \"Exportar documentação XML\" para gerar um modelo comentado com cada token de cor, personalize-o e depois clique em \"Importar arquivo de tema XML\".",
+        "Cliquez sur « Exporter la documentation XML » pour générer un modèle commenté couvrant chaque jeton de couleur, personnalisez-le, puis cliquez sur « Importer un fichier de thème XML ».",
+        "Klicke auf \"XML-Dokumentation exportieren\", um eine kommentierte Vorlage mit allen Farbwerten zu erzeugen, passe sie an und klicke dann auf \"XML-Design-Datei importieren\".",
+        "Fai clic su \"Esporta documentazione XML\" per generare un modello commentato con ogni token di colore, personalizzalo e poi fai clic su \"Importa file tema XML\".",
+        "Нажмите «Экспорт документации XML», чтобы создать комментированный шаблон со всеми цветовыми токенами, настройте его и нажмите «Импорт файла темы XML».",
+        "「XML ドキュメントをエクスポート」をクリックすると、すべてのカラートークンを網羅したコメント付きテンプレートが生成されます。編集してから「XML テーマファイルをインポート」をクリックしてください。",
+        "\"XML 문서 내보내기\"를 클릭하면 모든 색상 토큰을 다루는 주석이 달린 템플릿이 생성됩니다. 수정한 후 \"XML 테마 파일 가져오기\"를 클릭하세요.",
+        "点击\"导出 XML 文档\"生成包含所有颜色标记的注释模板，自定义后再点击\"导入 XML 主题文件\"。")
+    add("Base: {base}", "Base: {base}", "Base: {base}", "Base : {base}", "Basis: {base}", "Base: {base}", "Основа: {base}", "ベース: {base}", "기반: {base}", "基础: {base}")
+    add("By {author}  ·  Base: {base}", "Por {author}  ·  Base: {base}", "Por {author}  ·  Base: {base}", "Par {author}  ·  Base : {base}", "Von {author}  ·  Basis: {base}", "Di {author}  ·  Base: {base}", "Автор: {author}  ·  Основа: {base}", "作者: {author}  ·  ベース: {base}", "제작: {author}  ·  기반: {base}", "作者: {author}  ·  基础: {base}")
+    add("Deleted imported theme.", "Tema importado eliminado.", "Tema importado excluído.", "Thème importé supprimé.", "Importiertes Design gelöscht.", "Tema importato eliminato.", "Импортированная тема удалена.", "インポートしたテーマを削除しました。", "가져온 테마를 삭제했습니다.", "已删除导入的主题。")
+    add("Delete failed: {error}", "Error al eliminar: {error}", "Falha ao excluir: {error}", "Échec de la suppression : {error}", "Löschen fehlgeschlagen: {error}", "Eliminazione non riuscita: {error}", "Не удалось удалить: {error}", "削除に失敗しました: {error}", "삭제 실패: {error}", "删除失败: {error}")
+    add("Set by {env} (the environment wins over this setting). {note}",
+        "Definido por {env} (el entorno tiene prioridad sobre este ajuste). {note}",
+        "Definido por {env} (o ambiente tem prioridade sobre esta configuração). {note}",
+        "Défini par {env} (l'environnement l'emporte sur ce paramètre). {note}",
+        "Von {env} festgelegt (die Umgebung hat Vorrang vor dieser Einstellung). {note}",
+        "Impostato da {env} (l'ambiente ha la precedenza su questa impostazione). {note}",
+        "Задано {env} (переменная среды важнее этой настройки). {note}",
+        "{env} によって設定されています (環境変数がこの設定より優先されます)。{note}",
+        "{env}에서 설정했습니다 (환경 변수가 이 설정보다 우선합니다). {note}",
+        "由 {env} 设置 (环境变量优先于此设置)。{note}")
+    add("[Restart required] ", "[Requiere reiniciar] ", "[Requer reiniciar] ", "[Redémarrage requis] ", "[Neustart erforderlich] ", "[Riavvio richiesto] ", "[Требуется перезапуск] ", "[再起動が必要] ", "[다시 시작 필요] ", "[需要重启] ")
+    add("Unlimited", "Ilimitado", "Ilimitado", "Illimité", "Unbegrenzt", "Illimitato", "Без ограничений", "無制限", "무제한", "无限制")
+    add("{fps} FPS", "{fps} FPS", "{fps} FPS", "{fps} FPS", "{fps} FPS", "{fps} FPS", "{fps} FPS", "{fps} FPS", "{fps} FPS", "{fps} FPS")
+    add("{percent}% (Custom)", "{percent}% (Personalizado)", "{percent}% (Personalizado)", "{percent} % (Personnalisé)", "{percent}% (Benutzerdefiniert)", "{percent}% (Personalizzato)", "{percent}% (Свой вариант)", "{percent}% (カスタム)", "{percent}% (사용자 지정)", "{percent}% (自定义)")
+    add("(off)", "(desactivado)", "(desativado)", "(désactivé)", "(aus)", "(disattivato)", "(выключено)", "(オフ)", "(꺼짐)", "(关闭)")
+    add("Connected as @{user}", "Conectado como @{user}", "Conectado como @{user}", "Connecté en tant que @{user}", "Verbunden als @{user}", "Connesso come @{user}", "Подключено как @{user}", "@{user} として接続中", "@{user}(으)로 연결됨", "已连接为 @{user}")
+    add("Connecting...", "Conectando...", "Conectando...", "Connexion...", "Verbinden...", "Connessione...", "Подключение...", "接続中...", "연결 중...", "连接中...")
+    add("Not connected", "No conectado", "Não conectado", "Non connecté", "Nicht verbunden", "Non connesso", "Не подключено", "未接続", "연결되지 않음", "未连接")
+    add("Discord Account", "Cuenta de Discord", "Conta do Discord", "Compte Discord", "Discord-Konto", "Account Discord", "Аккаунт Discord", "Discord アカウント", "Discord 계정", "Discord 账号")
+    add("Reconnect", "Reconectar", "Reconectar", "Reconnecter", "Erneut verbinden", "Riconnetti", "Переподключить", "再接続", "다시 연결", "重新连接")
+    add("Connect Discord", "Conectar Discord", "Conectar Discord", "Connecter Discord", "Discord verbinden", "Connetti Discord", "Подключить Discord", "Discord を接続", "Discord 연결", "连接 Discord")
+    add("{label} (too small for your screen)", "{label} (demasiado pequeño para tu pantalla)", "{label} (muito pequeno para sua tela)", "{label} (trop petit pour votre écran)", "{label} (zu klein für deinen Bildschirm)", "{label} (troppo piccolo per il tuo schermo)", "{label} (слишком мелко для вашего экрана)", "{label} (画面に対して小さすぎます)", "{label} (화면에 비해 너무 작음)", "{label} (对你的屏幕来说太小)")
+    add("Search object", "Buscar objeto", "Buscar objeto", "Rechercher un objet", "Objekt suchen", "Cerca oggetto", "Поиск объекта", "オブジェクトを検索", "객체 검색", "搜索对象")
+    add("Suggested", "Sugeridos", "Sugeridos", "Suggérés", "Vorgeschlagen", "Suggeriti", "Рекомендуемые", "おすすめ", "추천", "推荐")
+    add("No matches", "Sin coincidencias", "Sem correspondências", "Aucun résultat", "Keine Treffer", "Nessuna corrispondenza", "Нет совпадений", "一致なし", "일치 항목 없음", "无匹配项")

@@ -456,6 +456,10 @@ pub struct RustudioApp {
     /// Roblox Studio-style pre-launch bootstrapper (update + first-launch asset setup).
     #[cfg(target_os = "android")]
     bootstrapper: crate::android::bootstrapper::Bootstrapper,
+    /// The startup intro (src/splash.rs): the wordmark drawing itself. On repeat
+    /// launches the bootstrapper runs behind it instead of being shown.
+    #[cfg(target_os = "android")]
+    splash: crate::splash::Splash,
     /// Room for the soft keyboard (src/android/keyboard.rs).
     #[cfg(target_os = "android")]
     keyboard: crate::android::keyboard::Keyboard,
@@ -802,6 +806,16 @@ impl RustudioApp {
             // (plugin widgets' restore state beside layout.json)
             crate::plugin_host::widgets_ui::set_persist_dir(Some(rustudio_core::paths::config().join("rustudio")));
         }
+        // Decided before the struct literal below moves `ed`.
+        #[cfg(target_os = "android")]
+        let splash = {
+            // Same gate as the wizard: a plain interactive launch only.
+            if !ed.harness.run.no_ui && ed.harness.plain() {
+                crate::splash::Splash::new(!rustudio_core::rustudio_settings::welcome_done())
+            } else {
+                crate::splash::Splash::hidden()
+            }
+        };
         strip_disabled_native_tabs(&mut dock, &mut panels, ed.builtin_tools);
         if let Some(rs) = ed.game.render_state.as_ref() {
             let adapter_info = rs.adapter.get_info();
@@ -888,6 +902,8 @@ impl RustudioApp {
             mobile_windows,
             #[cfg(target_os = "android")]
             bootstrapper: crate::android::bootstrapper::Bootstrapper::new(),
+            #[cfg(target_os = "android")]
+            splash,
             #[cfg(target_os = "android")]
             keyboard: Default::default(),
             #[cfg(target_os = "android")]
@@ -5817,6 +5833,33 @@ impl RustudioApp {
         if (ctx.zoom_factor() - ed.ui.zoom).abs() > 1e-3 {
             ctx.set_zoom_factor(ed.ui.zoom);
             ctx.request_repaint();
+        }
+        // The startup intro. It owns the screen while it plays; during its
+        // cross-fade it stops blocking, so whatever comes next (the language
+        // picker, the loading screen, or the Start Page) draws underneath and
+        // the intro's own foreground layer fades over it.
+        #[cfg(target_os = "android")]
+        {
+            if self.splash.is_active() {
+                let first = self.splash.first_run();
+                // On repeat launches the load runs behind the logo. On the first
+                // launch it must not start yet: the language picker and the
+                // loading screen still have to be seen, in order.
+                if !first {
+                    self.bootstrapper.tick_background(&self.updater);
+                }
+                let ready = if first {
+                    true
+                } else {
+                    !self.bootstrapper.is_active() || self.bootstrapper.needs_answer()
+                };
+                self.splash.tick(&ctx, ready);
+                self.splash.show(&ctx);
+                if self.splash.blocks() {
+                    self.watchdog.complete();
+                    return;
+                }
+            }
         }
         // First-launch language picker: blocks the Bootstrapper, Start Page and
         // editor chrome until a language is chosen (then persisted app-wide).

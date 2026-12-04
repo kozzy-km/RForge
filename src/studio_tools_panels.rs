@@ -524,7 +524,10 @@ impl Editor {
         ];
 
         for panel in ALL {
-            if !self.ui.tools.is_open(panel) {
+            let live = self.ui.tools.is_open(panel);
+            // Keep drawing a closed panel for the length of its exit fade, so
+            // Find / Object Browser / Tag Editor leave instead of vanishing.
+            if !live && !crate::window_fx::is_present(("studio_tool", panel.key())) {
                 continue;
             }
             let mut open = true;
@@ -553,7 +556,7 @@ impl Editor {
                     (rect.max.y - clamped_def.y - 24.0).max(rect.min.y + 40.0),
                 ));
             }
-            let resp = win.show(ctx, |ui| match panel {
+            let resp = crate::window_fx::show(ctx, ("studio_tool", panel.key()), live, win, |ui| match panel {
                 ToolPanel::CommandBar => self.command_bar_panel_ui(ui),
                 ToolPanel::InsertObject => self.insert_object_panel_ui(ui),
                 ToolPanel::ActivityHistory => self.activity_history_panel_ui(ui),
@@ -570,12 +573,15 @@ impl Editor {
                 ToolPanel::StyleEditor => self.style_editor_panel_ui(ui),
             });
             if let Some(r) = resp {
-                self.mobile_window_rects.push(r.response.rect);
-                if focus {
+                // A fading panel must not keep swallowing touches.
+                if live {
+                    self.mobile_window_rects.push(r.response.rect);
+                }
+                if focus && live {
                     ctx.move_to_top(r.response.layer_id);
                 }
             }
-            if !open {
+            if live && !open {
                 *self.ui.tools.open_mut(panel) = false;
             }
         }
