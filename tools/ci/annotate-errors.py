@@ -34,7 +34,13 @@ def main() -> int:
     if not chosen:
         chosen = lines[-tail:]
 
-    for ln in chosen:
+    # GitHub keeps only the first 10 annotations per step, so emitting the whole
+    # tail buries the actual error under context lines. Send the error headers
+    # first, then as much context as fits.
+    headers = [ln for ln in chosen if re.search(r"error\[|error:|panicked|assertion|FAILED|cannot find|mismatched types|expected .*found", ln)]
+    rest = [ln for ln in chosen if ln not in headers]
+    ordered = (headers + rest)[:10] if headers else chosen[:10]
+    for ln in ordered:
         print(f"::error::{esc(ln)}")
 
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
