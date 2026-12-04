@@ -2387,6 +2387,12 @@ impl Game {
         // The user's setting can change at runtime; pick it up without rebuilding.
         self.adaptive_scale
             .set_enabled(rustudio_core::rustudio_settings::adaptive_resolution());
+        // H2: a weak GPU (software adapter, GLES backend, PowerVR, old Intel,
+        // downlevel limits — `GpuCaps::weak_reason`) gets the deeper floor. It
+        // is only ever reached by stepping down while still over target, so a
+        // device that holds 60 fps at 0.6 never goes near it.
+        self.adaptive_scale
+            .set_weak_gpu(rustudio_core::rustudio_settings::weak_gpu());
         // The governor's evidence that a slow frame is render-bound is the
         // scene's GPU span. Ask for it explicitly: on the Custom preset there is
         // no quality profile, so nothing else turns those timestamps on.

@@ -455,17 +455,109 @@ pase en silencio.
 
 ---
 
+## 5. H / G3 / G4 — que la optimización sirva en cualquier dispositivo
+
+La pregunta fue: *¿esto se aplica en todos los dispositivos?* La lógica del
+gobernador sí (mide tiempo de frame, no tiene nada del Adreno 619), pero había
+tres huecos concretos. RForge es **Android-only**, así que el default de Android
+ya era el correcto: no hace falta activarlo en escritorio.
+
+### H2 — el suelo ahora depende de la clase de dispositivo
+
+Antes el suelo era 0,5 lineal (¼ de los píxeles) para todos. Eso puede no
+alcanzar en una GPU débil, y en una potente nunca se toca.
+
+| Clase | Suelo | De dónde sale |
+|---|---|---|
+| Capaz | **0,5** lineal (¼ px) | el valor de G2, sin cambios |
+| Débil | **0,35** lineal (~1/8 px) | el mismo clamp que la ruta PowerVR ya usaba |
+
+La clase la decide `GpuCaps::weak_reason()`, que ya existía: adaptador por
+software, backend OpenGL ES, PowerVR, Intel pre-Skylake, o límites downlevel.
+En el Moto G85 5G con Vulkan **no** es débil ⇒ sigue con 0,5. Un teléfono que
+cayó a GLES por el guard de Vulkan sí lo es ⇒ puede llegar a 0,35.
+
+**"Mínimo pero no tanto" queda garantizado por construcción**: el gobernador
+baja de a 8 % y solo sigue mientras el frame siga pasado de objetivo. Un
+dispositivo débil que llega a 60 fps en 0,6 nunca se acerca al suelo profundo.
+El suelo extra es margen que solo se gasta cuando el shallow no alcanzó.
+`RUSTUDIO_LOWEND=0` devuelve los píxeles al instante.
+
+### G3 — `Automatic` por fin defiende 60 fps
+
+`TARGET_MS` es la tabla de Studio en Windows: **34 ms (~29 fps) hasta el nivel
+13**. Con 20 ms el perfil automático estaba *satisfecho* y hasta subía de nivel.
+Nada defendía los 60 fps.
+
+Se añadió `FrameTarget`:
+
+| | Studio (escritorio) | Smooth60 (Android) |
+|---|---|---|
+| Objetivo por nivel | 34 → 19 ms | **16,67 ms en los 21** |
+| Piso del upshift | 17,5 ms | **13,0 ms** |
+| Umbral de bajada rápida | 60 ms | **33 ms** |
+
+El piso del upshift importa tanto como el objetivo: con el de Studio (17,5 ms)
+el controlador volvía a subir a 57 fps y deshacía el trabajo. Hay un test que
+contrasta las dos políticas desde el mismo estado: con 17 ms, Studio sube y
+Smooth60 se queda.
+
+La tabla de Studio queda **bit a bit igual** en escritorio, así que los tests de
+paridad siguen describiendo a Studio y no a nosotros.
+
+### G4 — SunRays era el único schedule que ignoraba el tier
+
+`studio_sun_rays_taps(size)` no recibía `post_fx_tier`, a diferencia de bloom y
+blur. Un perfil de nivel 8 pagaba igual hasta 12 muestras radiales por píxel.
+Ahora el tier lo topa: **tier 0 → 3, 1 → 6, 2 → 9, 3 → 12**. En tier 3 no cambia
+nada, así que los números de paridad con Studio siguen siendo exactos.
+
+Esto **compone** con el gobernador en vez de duplicarlo: `post_fx_scale` se
+calcula sobre el target *ya renderizado*, así que un visor que el gobernador
+recortió pide menos taps por su cuenta.
+
+Lo que **no** se hizo, a propósito: en el preset *Custom* `post_fx_tier` sigue en
+3. Bajarlo apagaría DoF y SunRays (están gateados a `tier >= 3`), y *Custom* es la
+promesa documentada de "el control total queda en manos del usuario". En Custom
+el que trabaja es el gobernador de resolución, no un apagado silencioso de
+efectos.
+
+### Empaquetado — un APK, un ABI, nombre honesto
+
+`rforge-v<versión>-universal-release.apk` → **`rforge-v<versión>-arm64-release.apk`**.
+El nombre viejo prometía todos los dispositivos y entregaba arm64 + x86_64 sin
+nada de ARM de 32 bits. La mitad x86_64 solo servía a emuladores y Chromebooks
+Intel, y le costaba a cada teléfono una segunda copia de la librería nativa.
+
+- El job `universal-apk` pasa a `release-apk`, repack de una sola entrada.
+- El verificador exige que `lib/arm64-v8a/` sea la **única** carpeta de ABI.
+- El build de x86_64 sigue corriendo y sube `raw-apk-x64` (artifact de 1 día) para
+  poder instalar en un emulador; no es parte del release.
+- El updater in-app elige el primer asset `.apk`, así que el rename no lo rompe.
+
+Archivos de Windows eliminados: `tools/windows/` (4 scripts), `assets/icons/rforge.ico`,
+el bloque `winresource` de `build.rs` y su build-dependency (con `Cargo.lock`
+actualizado: se fueron `winresource` y `toml 1.1.8`, que quedó huérfano). Las 29
+ramas `cfg!(windows)` que quedan son cosas como `explorer` vs `xdg-open`: en
+Android son código muerto en compilación, no cuestan un byte ni un ciclo, y
+sacarlas es un diff grande sin ganancia de FPS. Quedan para una limpieza aparte.
+
+---
+
 ## Orden recomendado
 
 1. ~~**Bug de ventanas flotantes** (§1)~~ — **hecho**, mergeado en el PR #12.
 2. ~~**E1 (medición)**~~ — **hecho**, mergeado en el PR #12 (§3).
-3. ~~**G2 (resolución adaptativa)**~~ — **hecho** en esta rama (§4).
-4. **G3–G5** — perfil móvil a 60 fps, post-FX por perfil, overdraw.
-5. **A1–A5** — trabajo por frame en edición (alta ganancia, bajo riesgo).
-6. **C1–C2** — UI/egui (ganancia media).
-7. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
-8. **D1–D2** — Luau (verificación).
-9. **F** — 32-bit, fase futura.
+3. ~~**G2 (resolución adaptativa)**~~ — **hecho**, mergeado en el PR #13 (§4).
+4. ~~**H2 + G3 + G4**~~ — **hecho** en esta rama (§5): suelo por dispositivo,
+   perfil a 60 fps, SunRays por tier. Más el APK único de arm64.
+5. **G5** — overdraw de grid/baseplate en visores grandes.
+6. **A1–A5** — trabajo por frame en edición (alta ganancia, bajo riesgo).
+7. **C1–C2** — UI/egui (ganancia media).
+8. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
+9. **D1–D2** — Luau (verificación).
+10. **F** — 32-bit: `docs/ANDROID-32BIT.md` §0 dice qué dispositivos quedan
+    afuera (Android Go de 32 bits y hardware pre-2016) y por qué va después.
 
 G va primero porque la medición del usuario muestra que el cuello de botella es
 por píxel: A–D atacan trabajo por frame y por instancia, que no explican la

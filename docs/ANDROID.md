@@ -35,9 +35,17 @@ Targets:
 
 CI (`.github/workflows/android-apk.yml`) runs the core unit tests and builds
 a release APK for each architecture (arm64-v8a and x86_64) on every push / PR,
-then merges them into a single signed **universal** release APK
-(`rforge-v<version>-universal-release.apk`, with `SHA256SUMS-android.txt`).
-A `v*` tag publishes that universal APK to the tag's GitHub release. The
+then repacks the **arm64-v8a** one into the single signed release APK
+(`rforge-v<version>-arm64-release.apk`, with `SHA256SUMS-android.txt`).
+A `v*` tag publishes that APK to the tag's GitHub release.
+
+The release is single-ABI on purpose. RForge ships Android on ARM; the x86_64
+half of the old "universal" APK served emulators and Intel Chromebooks, cost
+every phone a second copy of the native library, and the name claimed a
+universality the file did not have (no 32-bit ARM at all). The x86_64 build still
+runs and uploads `raw-apk-x64` as a one-day artifact, so an emulator install is
+still one download away — it is simply not what we ship. The verifier asserts
+`lib/arm64-v8a/` is the only ABI folder present, so a stray one fails the build. The
 editor's in-app updater reads RForge's own releases; on Android the system
 installer applies the APK. Locally:
 

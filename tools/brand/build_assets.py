@@ -7,8 +7,9 @@ mark ~254), so the mark extracts cleanly by luminance. We keep two flavours:
 * **Transparent white marks** (`rforge-crab/monogram/wordmark.png`) for in-app
   use. White + alpha means egui can tint them to the theme's text colour, so the
   same asset reads correctly on both the dark and light themes.
-* **Opaque app icons** (`rforge-<size>.png`, `rforge.ico`) on a solid brand plate,
-  for the launcher / window / packaging paths that need a real square icon.
+* **Opaque app icons** (`rforge-<size>.png`) on a solid brand plate, for the
+  launcher / packaging paths that need a real square icon. RForge ships Android
+  only, so there is no Windows `.ico` to produce.
 
 `rforge.svg` is a genuine vector trace of the crab (marching squares -> chained
 loops -> Douglas-Peucker), not an embedded raster, so the scalable Linux icon
@@ -374,11 +375,7 @@ def main():
     # Opaque app icons.
     for s in SIZES:
         app_icon(crab, s).save(OUT / f"rforge-{s}.png")
-    app_icon(crab, 256).save(
-        OUT / "rforge.ico",
-        sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)],
-    )
-    print(f"app icons: {SIZES} + rforge.ico")
+    print(f"app icons: {SIZES}")
 
     # Vector crab for the scalable Linux icon.
     sq = fit_square(crab, 512, 1.0)

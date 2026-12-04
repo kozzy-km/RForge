@@ -147,6 +147,23 @@ jobs:
             exit 1
           fi
 
+      # G4: the post-FX schedules. Tier 3 must keep reproducing Studio's tap
+      # counts exactly, so a change that quietly costs preview quality fails here.
+      - name: Post-FX schedule unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: |
+          set -o pipefail
+          if ! cargo test --locked -p rustudio-render --lib postfx:: 2>&1 | tee /tmp/render-postfx.log; then
+            python3 tools/ci/annotate-errors.py /tmp/render-postfx.log
+            exit 1
+          fi
+          if grep -qE 'test result: ok\. 0 passed' /tmp/render-postfx.log; then
+            echo "::error::the postfx filter matched no tests (module renamed?)"
+            exit 1
+          fi
+
       - name: Luau IntelliSense unit tests
         env:
           CARGO_PROFILE_TEST_DEBUG: 0
@@ -378,8 +395,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  universal-apk:
-    name: Universal Release APK (arm64 + x64)
+  release-apk:
+    # RForge ships Android on ARM only. One ABI, one APK, and the file name says
+    # which ABI it is: the old "universal" name promised every device while the
+    # file carried arm64-v8a + x86_64 and no 32-bit ARM at all.
+    name: Release APK (arm64-v8a)
     needs: [android-checks, build-arch]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -403,12 +423,6 @@ jobs:
           name: raw-apk-arm64
           path: dist
 
-      - name: Download x64 raw APK
-        uses: actions/download-artifact@v4
-        with:
-          name: raw-apk-x64
-          path: dist
-
       - name: Fetch optional Discord Social SDK (private repo)
         env:
           DISCORD_SDK_TOKEN: ${{ secrets.DISCORD_SDK_TOKEN }}
@@ -421,7 +435,7 @@ jobs:
             rm -rf /tmp/discord-sdk
             echo "Discord Social SDK fetched from private repo"
           else
-            echo "DISCORD_SDK_TOKEN not set; building Universal APK without Discord Social SDK"
+            echo "DISCORD_SDK_TOKEN not set; building release APK without Discord Social SDK"
           fi
 
       - name: Compile fresh classes.dex (with Discord Social SDK + AndroidX Custom Tabs JARs)
@@ -472,7 +486,7 @@ jobs:
           cp /tmp/dex-out/classes*.dex dist/dex/
           ls -lh dist/dex/
 
-      - name: Merge arm64 + x64 into Universal APK, 4KB align & sign
+      - name: Repack arm64 APK (fresh DEX + manifest), 4KB align & sign
         id: pack
         env:
           SIGNING_PEM: ${{ secrets.ANDROID_SIGNING_PEM }}
@@ -484,9 +498,8 @@ jobs:
           ZIPALIGN="$ANDROID_HOME/build-tools/33.0.2/zipalign"
           APKSIGNER="$ANDROID_HOME/build-tools/33.0.2/apksigner"
           ARM64="dist/raw-arm64.apk"
-          X64="dist/raw-x64.apk"
-          MERGED="dist/merged-universal.apk"
-          FINAL="dist/rforge-v${VER}-universal-release.apk"
+          MERGED="dist/repack-arm64.apk"
+          FINAL="dist/rforge-v${VER}-arm64-release.apk"
 
           # Patch AndroidManifest.xml with <queries> (CustomTabsService, IDiscordRpcService,
           # com.discord) and translucent theme on AuthenticationActivity, since xbuild e67b501
@@ -579,15 +592,14 @@ jobs:
           java -jar /tmp/apktool.jar b --use-aapt2 /tmp/apk-decoded -o /tmp/apk-manifest-patched.apk
           unzip -o -p /tmp/apk-manifest-patched.apk AndroidManifest.xml > /tmp/patched-AndroidManifest.xml
 
-          python3 - "$ARM64" "$X64" "$MERGED" "dist/dex" "/tmp/patched-AndroidManifest.xml" << 'PY'
+          python3 - "$ARM64" "$MERGED" "dist/dex" "/tmp/patched-AndroidManifest.xml" << 'PY'
           import pathlib, sys, zipfile
-          arm64_apk, x64_apk, dst, dex_path, patched_manifest = sys.argv[1:6]
+          arm64_apk, dst, dex_path, patched_manifest = sys.argv[1:5]
           patched_manifest_bytes = pathlib.Path(patched_manifest).read_bytes()
           stored = (".so", ".arsc", "classes.dex")
           written = set()
 
           with zipfile.ZipFile(arm64_apk, "r") as zarm, \
-               zipfile.ZipFile(x64_apk, "r") as zx64, \
                zipfile.ZipFile(dst, "w") as zout:
 
               # Copy everything from arm64 APK except classes.dex and old signatures
@@ -605,19 +617,9 @@ jobs:
                   zout.writestr(zi, data)
                   written.add(n)
 
-              # Merge x86_64 native libraries from x64 APK
-              for item in zx64.infolist():
-                  n = item.filename
-                  if not n.startswith("lib/x86_64/") or n in written:
-                      continue
-                  zi = zipfile.ZipInfo(n)
-                  zi.compress_type = zipfile.ZIP_STORED
-                  zout.writestr(zi, zx64.read(n))
-                  written.add(n)
-
               # Bundle Discord Social SDK native libraries (uncompressed for 4KB alignment)
               import pathlib
-              for abi in ("arm64-v8a", "x86_64"):
+              for abi in ("arm64-v8a",):
                   so_src = pathlib.Path(f"crates/rustudio-android/discord_sdk/{abi}/libdiscord_partner_sdk.so")
                   dst_name = f"lib/{abi}/libdiscord_partner_sdk.so"
                   if so_src.is_file() and dst_name not in written:
@@ -657,11 +659,11 @@ jobs:
           fi
 
           "$APKSIGNER" verify --verbose "$FINAL"
-          rm -rf "$ARM64" "$X64" "$MERGED" "dist/dex"
+          rm -rf "$ARM64" "$MERGED" "dist/dex"
 
-      - name: Verify Universal APK contents (arm64-v8a + x86_64)
+      - name: Verify release APK contents (arm64-v8a only)
         run: |
-          python3 - "dist/rforge-v${{ steps.pack.outputs.version }}-universal-release.apk" << 'PY'
+          python3 - "dist/rforge-v${{ steps.pack.outputs.version }}-arm64-release.apk" << 'PY'
           import sys, zipfile
           apk = sys.argv[1]
           with zipfile.ZipFile(apk, "r") as z:
@@ -672,15 +674,18 @@ jobs:
               assert z.getinfo("classes.dex").compress_type == zipfile.ZIP_STORED, "classes.dex not stored"
               sos = sorted(n for n in names if n.endswith(".so"))
               assert any(s.startswith("lib/arm64-v8a/") for s in sos), f"missing arm64-v8a .so in {sos}"
-              assert any(s.startswith("lib/x86_64/") for s in sos), f"missing x86_64 .so in {sos}"
+              # Single-ABI release: any other ABI folder means the repack leaked
+              # one in, and the file name would be lying about what it carries.
+              abis = sorted({s.split("/")[1] for s in sos if s.startswith("lib/")})
+              assert abis == ["arm64-v8a"], f"expected arm64-v8a only, got {abis}"
               for s in sos:
                   low = s.lower()
                   assert not any(b in low for b in ("turnip", "freedreno", "panvk", "panfrost", "adrenotools", "hook_impl", "main_hook")), f"forbidden lib: {s}"
                   assert z.getinfo(s).compress_type == zipfile.ZIP_STORED, f"{s} not stored"
-              print("VERIFIED UNIVERSAL APK:", apk, "libs:", sos)
+              print("VERIFIED ARM64 RELEASE APK:", apk, "libs:", sos)
           PY
           AAPT2="$ANDROID_HOME/build-tools/33.0.2/aapt2"
-          MANIFEST_DUMP=$("$AAPT2" dump xmltree "dist/rforge-v${{ steps.pack.outputs.version }}-universal-release.apk" --file AndroidManifest.xml)
+          MANIFEST_DUMP=$("$AAPT2" dump xmltree "dist/rforge-v${{ steps.pack.outputs.version }}-arm64-release.apk" --file AndroidManifest.xml)
           # RForge's own package ID + launcher activity must be present (this is
           # what lets it install side by side with the original Rustudio).
           for needle in \
@@ -716,18 +721,18 @@ jobs:
             echo "VERIFIED AndroidManifest.xml package ID + SAF DocumentsProvider; Discord activity/scheme correctly absent (no SDK)"
           fi
 
-      - name: Upload Universal Release APK
+      - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: rforge-v${{ steps.pack.outputs.version }}-universal-release
-          path: dist/rforge-v${{ steps.pack.outputs.version }}-universal-release.apk
+          name: rforge-v${{ steps.pack.outputs.version }}-arm64-release
+          path: dist/rforge-v${{ steps.pack.outputs.version }}-arm64-release.apk
           if-no-files-found: error
           retention-days: 14
 
   release-android:
     name: Publish Android APK to GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [universal-apk]
+    needs: [release-apk]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -738,22 +743,22 @@ jobs:
         run: |
           VER=$(python3 -c 'import re, pathlib; print(re.search(r"version\s*=\s*\"([^\"]+)\"", pathlib.Path("Cargo.toml").read_text()).group(1))')
           echo "version=$VER" >> "$GITHUB_OUTPUT"
-      - name: Download Universal Release APK
+      - name: Download release APK
         uses: actions/download-artifact@v4
         with:
-          name: rforge-v${{ steps.ver.outputs.version }}-universal-release
+          name: rforge-v${{ steps.ver.outputs.version }}-arm64-release
           path: dist
       - name: Generate SHA256SUMS-android
         run: |
           cd dist
-          sha256sum "rforge-v${{ steps.ver.outputs.version }}-universal-release.apk" > SHA256SUMS-android.txt
+          sha256sum "rforge-v${{ steps.ver.outputs.version }}-arm64-release.apk" > SHA256SUMS-android.txt
           cat SHA256SUMS-android.txt
       - name: Upload APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          APK="dist/rforge-v${{ steps.ver.outputs.version }}-universal-release.apk"
+          APK="dist/rforge-v${{ steps.ver.outputs.version }}-arm64-release.apk"
           SUMS="dist/SHA256SUMS-android.txt"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" "$SUMS" --clobber

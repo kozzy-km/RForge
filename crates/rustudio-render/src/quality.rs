@@ -10,6 +10,49 @@ const TARGET_MS: [f32; 21] = [
     34., 34., 34., 34., 34., 34., 34., 34., 34., 34., 34., 34., 34., 29., 24., 19., 19., 19., 19.,
     19., 19.,
 ];
+/// G3 (docs/PERF_AUDIT.md): the same 21 levels aimed at **60 fps** instead of
+/// Studio's Windows frame times. Studio's table lets levels 1-13 sit at 34 ms
+/// (~29 fps), which is a deliberate trade on a desktop; on a phone it means
+/// `Automatic` is *satisfied* at 50 fps and may even step up. Here every level
+/// owes 16.7 ms, so the controller keeps trading detail until it gets there.
+const TARGET_MS_60: [f32; 21] = [1000.0 / 60.0; 21];
+
+/// Which frame times the automatic controller is aiming at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FrameTarget {
+    /// Studio's own Windows profile: 34 ms through level 13, 19 ms at the top.
+    /// The desktop default, kept bit-for-bit so the parity tests still describe
+    /// Studio rather than us.
+    Studio,
+    /// 60 fps at every level. The Android default.
+    Smooth60,
+}
+
+impl FrameTarget {
+    /// The platform's default policy.
+    pub fn for_platform() -> Self {
+        if cfg!(target_os = "android") { Self::Smooth60 } else { Self::Studio }
+    }
+
+    fn table(self) -> &'static [f32; 21] {
+        match self { Self::Studio => &TARGET_MS, Self::Smooth60 => &TARGET_MS_60 }
+    }
+
+    /// The floor under the upshift threshold. Studio's endpoint is 19 ms, so
+    /// `19 * 0.8 = 15.2` is raised to 17.5 to leave room for the present; a
+    /// 60 fps policy needs a floor below its own target instead, or it would
+    /// climb back at 17.5 ms (57 fps) and undo the work.
+    fn up_floor(self) -> f32 {
+        match self { Self::Studio => 17.5, Self::Smooth60 => 13.0 }
+    }
+
+    /// Frame time that triggers the fast (5-frame) downshift. Studio uses a
+    /// generous 60 ms; at 60 fps that would be 16 fps, far too late.
+    fn fast_ms(self) -> f32 {
+        match self { Self::Studio => 60.0, Self::Smooth60 => 33.0 }
+    }
+}
+
 const DRAW_DISTANCE: [f32; 21] = [
     500., 800., 1200., 1600., 1600., 1600., 1600., 1600., 1600., 1600., 1600., 1600., 2200., 3000.,
     4000., 6000., 10000., 100000., 100000., 100000., 100000.,
@@ -161,6 +204,7 @@ impl History {
 
 pub struct Automatic {
     level: u8,
+    target: FrameTarget,
     times: History,
     averages: History,
     render_times: History,
@@ -180,8 +224,17 @@ const WEAK_START_LEVEL: u8 = 1;
 
 impl Default for Automatic {
     fn default() -> Self {
+        Self::with_target(FrameTarget::for_platform())
+    }
+}
+
+impl Automatic {
+    /// The controller with an explicit frame-rate policy (tests, and a caller
+    /// that wants Studio's Windows behaviour on a phone).
+    pub fn with_target(target: FrameTarget) -> Self {
         Self {
             level: if rustudio_core::rustudio_settings::weak_gpu() { WEAK_START_LEVEL } else { START_LEVEL },
+            target,
             times: History::default(),
             averages: History::default(),
             render_times: History::default(),
@@ -193,9 +246,7 @@ impl Default for Automatic {
             step_hill: [1.0; 21],
         }
     }
-}
 
-impl Automatic {
     pub fn profile(&self) -> Profile {
         static FIXED: std::sync::OnceLock<Option<u8>> = std::sync::OnceLock::new();
         let fixed = FIXED.get_or_init(|| {
@@ -227,9 +278,10 @@ impl Automatic {
         let average = self.times.mean();
         self.averages.push(average);
         let row = usize::from(self.level - 1);
+        let targets = self.target.table();
         let render_average = self.render_times.mean();
         let render_bound = render_average > average * 0.625;
-        if self.level > 1 && average > 60.0 && render_bound {
+        if self.level > 1 && average > self.target.fast_ms() && render_bound {
             self.over_budget = self.over_budget.saturating_add(1);
             if self.over_budget == 5 {
                 self.step(false, true);
@@ -246,13 +298,14 @@ impl Automatic {
         }
         if self.down_delay == 0
             && self.level > 1
-            && average > TARGET_MS[row] + 2.0
+            && average > targets[row] + 2.0
             && render_bound
         {
             self.step(false, false);
         } else if self.up_delay == 0
             && self.level < MAX_LEVEL
-            && render_average < (TARGET_MS[row + 1] * 0.8 - self.step_hill[row + 1]).max(17.5)
+            && render_average
+                < (targets[row + 1] * 0.8 - self.step_hill[row + 1]).max(self.target.up_floor())
         {
             self.step(true, false);
         }
@@ -298,10 +351,20 @@ const RES_OVER_MS: f32 = RES_TARGET_MS * 1.04;
 /// Below this there is real headroom to hand pixels back (22 % under it). The
 /// gap between the two is the dead band: a frame time inside it changes nothing.
 const RES_UNDER_MS: f32 = RES_TARGET_MS * 0.78;
-/// Linear-scale floor. 0.5 is four times fewer pixels; past that the preview,
-/// not the frame rate, is what suffers, so the governor stops and leaves the
-/// rest to the detail profile above.
+/// Linear-scale floor on a capable GPU. 0.5 is four times fewer pixels; past
+/// that the preview, not the frame rate, is what suffers, so the governor stops
+/// and leaves the rest to the detail profile above.
 const RES_MIN: f32 = 0.5;
+/// H2: the floor on a **weak** GPU — the class `GpuCaps::weak_reason` already
+/// identifies (software adapter, OpenGL ES backend, PowerVR, pre-Skylake Intel,
+/// downlevel limits). 0.35 is the same floor the PowerVR pixel cap has always
+/// used, so it is not a new guess.
+///
+/// "As little as possible, but enough": the governor steps down 8 % at a time
+/// and only keeps going while the frame is still over target, so a weak device
+/// that reaches 60 fps at 0.6 never comes near this. The deeper floor is
+/// headroom that is only spent when the shallow one proved insufficient.
+const RES_MIN_WEAK: f32 = 0.35;
 const RES_MAX: f32 = 1.0;
 /// Multiplicative steps: shrink faster than grow, so a dip is caught quickly
 /// and the climb back cannot oscillate against it.
@@ -348,6 +411,8 @@ const RES_MIN_PX: u32 = 200_000;
 ///   pressure.
 pub struct AdaptiveScale {
     enabled: bool,
+    /// How far this device is allowed to go (see `RES_MIN` / `RES_MIN_WEAK`).
+    floor: f32,
     factor: f32,
     times: History,
     render_times: History,
@@ -366,8 +431,15 @@ impl Default for AdaptiveScale {
 
 impl AdaptiveScale {
     pub fn new(enabled: bool) -> Self {
+        Self::with_floor(enabled, RES_MIN)
+    }
+
+    /// The governor with an explicit floor, so a weak device can be given the
+    /// deeper one without the caller knowing the constants.
+    pub fn with_floor(enabled: bool, floor: f32) -> Self {
         Self {
             enabled,
+            floor: floor.clamp(RES_MIN_WEAK, RES_MAX),
             factor: RES_MAX,
             times: History::default(),
             render_times: History::default(),
@@ -387,6 +459,25 @@ impl AdaptiveScale {
     /// span, which is the evidence that a slow frame is render-bound.
     pub fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// The floor in force, for the profiler and the overlay.
+    pub fn floor(&self) -> f32 {
+        self.floor
+    }
+
+    /// H2: the device class changed (weak-GPU mode is decided once the adapter
+    /// is known, and `RUSTUDIO_LOWEND` can override it). Widening the floor
+    /// changes nothing immediately; narrowing it hands pixels back at once.
+    pub fn set_weak_gpu(&mut self, weak: bool) {
+        let floor = if weak { RES_MIN_WEAK } else { RES_MIN };
+        if (self.floor - floor).abs() > 1e-6 {
+            self.floor = floor;
+            if self.factor < floor {
+                self.factor = floor;
+                self.reset_window();
+            }
+        }
     }
 
     /// The user's setting changed. Turning it off hands every pixel back at once.
@@ -436,7 +527,7 @@ impl AdaptiveScale {
         if mean > RES_OVER_MS && render_bound {
             self.under = 0;
             self.over = self.over.saturating_add(1);
-            if self.over >= RES_OVER_FRAMES && self.factor > RES_MIN && self.px >= RES_MIN_PX {
+            if self.over >= RES_OVER_FRAMES && self.factor > self.floor && self.px >= RES_MIN_PX {
                 self.step(self.factor * RES_DOWN_STEP);
             }
         } else if mean < RES_UNDER_MS {
@@ -453,7 +544,7 @@ impl AdaptiveScale {
     }
 
     fn step(&mut self, next: f32) {
-        self.factor = next.clamp(RES_MIN, RES_MAX);
+        self.factor = next.clamp(self.floor, RES_MAX);
         self.reset_window();
     }
 
@@ -818,6 +909,166 @@ mod tests {
             g.observe(30.0, Some(28.0), 120_000, true);
         }
         assert_eq!(g.factor(), RES_MAX, "below RES_MIN_PX there is nothing worth reclaiming");
+    }
+
+
+    // ------------------------------------- H2: floor by device class
+
+    #[test]
+    fn a_capable_gpu_keeps_the_shallow_floor() {
+        let mut g = AdaptiveScale::new(true);
+        assert_eq!(g.floor(), RES_MIN);
+        for _ in 0..4000 {
+            g.observe(100.0, Some(95.0), PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MIN);
+    }
+
+    #[test]
+    fn a_weak_gpu_may_go_deeper_but_only_as_far_as_it_needs() {
+        let mut g = AdaptiveScale::new(true);
+        g.set_weak_gpu(true);
+        assert_eq!(g.floor(), RES_MIN_WEAK);
+        // A weak device that reaches the target part-way down stops there: the
+        // deeper floor is headroom, not a destination. Feed it 20 ms until the
+        // first step, then let it hold 60 fps.
+        assert!(frames_until_change(&mut g, 20.0, 18.0, PX_LARGE, 400).is_some());
+        let settled = g.factor();
+        for _ in 0..2000 {
+            g.observe(16.0, Some(15.0), PX_LARGE, true);
+        }
+        assert!(g.factor() >= settled, "it must not keep sinking once the target is met");
+        assert!(g.factor() > RES_MIN_WEAK, "0.92 is enough here; the floor is untouched");
+        // Sustained failure does reach the deeper floor.
+        for _ in 0..6000 {
+            g.observe(100.0, Some(95.0), PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MIN_WEAK);
+    }
+
+    #[test]
+    fn leaving_weak_mode_hands_back_the_pixels_below_the_shallow_floor() {
+        let mut g = AdaptiveScale::new(true);
+        g.set_weak_gpu(true);
+        for _ in 0..6000 {
+            g.observe(100.0, Some(95.0), PX_LARGE, true);
+        }
+        assert_eq!(g.factor(), RES_MIN_WEAK);
+        // RUSTUDIO_LOWEND=0, or a driver that turned out to be capable.
+        g.set_weak_gpu(false);
+        assert_eq!(g.floor(), RES_MIN);
+        assert_eq!(g.factor(), RES_MIN, "never stay below the floor now in force");
+    }
+
+    #[test]
+    fn the_weak_floor_matches_the_powervr_pixel_cap() {
+        // Not a new guess: 0.35 is the clamp the PowerVR path in game_view.rs
+        // has always used for its 600k-pixel cap.
+        assert!((RES_MIN_WEAK - 0.35).abs() < 1e-6);
+        assert!(RES_MIN_WEAK < RES_MIN);
+    }
+
+    // ------------------------------------- G3: a 60 fps frame-rate policy
+
+    #[test]
+    fn the_studio_policy_is_unchanged_and_the_mobile_one_aims_at_sixty() {
+        assert_eq!(FrameTarget::Studio.table()[0], 34.0);
+        assert_eq!(FrameTarget::Studio.table()[13], 29.0);
+        assert_eq!(FrameTarget::Studio.up_floor(), 17.5);
+        assert_eq!(FrameTarget::Studio.fast_ms(), 60.0);
+        for t in FrameTarget::Smooth60.table() {
+            assert!((*t - 1000.0 / 60.0).abs() < 1e-4);
+        }
+        // The upshift floor must sit *below* the target, or the controller
+        // would climb back above its own goal.
+        assert!(FrameTarget::Smooth60.up_floor() < 1000.0 / 60.0);
+        assert!(FrameTarget::Smooth60.fast_ms() < FrameTarget::Studio.fast_ms());
+        // The desktop default stays Studio, so the parity tests above describe
+        // Studio rather than us.
+        assert_eq!(FrameTarget::for_platform(), if cfg!(target_os = "android") {
+            FrameTarget::Smooth60
+        } else {
+            FrameTarget::Studio
+        });
+    }
+
+    /// The user's measured 50 fps: Studio's policy is content at 20 ms through
+    /// level 13, the 60 fps policy is not.
+    #[test]
+    fn twenty_milliseconds_satisfies_studio_but_not_the_sixty_fps_policy() {
+        let mut studio = Automatic::with_target(FrameTarget::Studio);
+        let start = studio.level;
+        for _ in 0..600 {
+            studio.observe(20.0, Some(18.0));
+        }
+        assert!(studio.level >= start, "Studio's 34 ms target is happy at 50 fps");
+
+        let mut smooth = Automatic::with_target(FrameTarget::Smooth60);
+        let start = smooth.level;
+        for _ in 0..600 {
+            smooth.observe(20.0, Some(18.0));
+        }
+        assert!(smooth.level < start, "60 fps policy must trade detail at 50 fps");
+    }
+
+    #[test]
+    fn the_sixty_fps_policy_stops_trading_once_it_holds_sixty() {
+        let mut smooth = Automatic::with_target(FrameTarget::Smooth60);
+        // Long enough to cost one level, short enough not to bottom out: this
+        // test is about stopping, not about reaching the floor.
+        for _ in 0..150 {
+            smooth.observe(20.0, Some(18.0));
+        }
+        let settled = smooth.level;
+        assert!(settled < START_LEVEL && settled > 1, "one step, got {settled}");
+        for _ in 0..2000 {
+            smooth.observe(16.0, Some(15.0));
+        }
+        assert_eq!(smooth.level, settled, "no further downshifts inside the target");
+    }
+
+    #[test]
+    fn the_sixty_fps_policy_does_not_climb_back_above_its_own_target() {
+        // 25 ms is over the 60 fps target but under the mobile fast threshold,
+        // so this walks down the normal path and stops with levels left.
+        let mut smooth = Automatic::with_target(FrameTarget::Smooth60);
+        for _ in 0..150 {
+            smooth.observe(25.0, Some(23.0));
+        }
+        let low = smooth.level;
+        assert!(low > 1, "the scene must not be stripped bare for this test");
+        // 17 ms is under Studio's 17.5 upshift floor but over the 60 fps target:
+        // the mobile policy must not spend that as headroom.
+        for _ in 0..2000 {
+            smooth.observe(17.0, Some(17.0));
+        }
+        assert_eq!(smooth.level, low, "17 ms is 59 fps, not headroom for 60");
+
+        // The same state under Studio's policy does climb, which is exactly the
+        // behaviour that made 50 fps look acceptable on a phone.
+        let mut studio = Automatic::with_target(FrameTarget::Studio);
+        studio.level = low;
+        for _ in 0..2000 {
+            studio.observe(17.0, Some(17.0));
+        }
+        assert!(studio.level > low, "Studio spends 17 ms as headroom; we do not");
+    }
+
+    #[test]
+    fn the_fast_downshift_arrives_sooner_on_the_sixty_fps_policy() {
+        // 40 ms: over the mobile fast threshold (33), under Studio's (60).
+        let mut smooth = Automatic::with_target(FrameTarget::Smooth60);
+        let start = smooth.level;
+        for _ in 0..5 {
+            smooth.observe(40.0, Some(38.0));
+        }
+        assert!(smooth.level < start, "5 badly-over frames must step down at once");
+        let mut studio = Automatic::with_target(FrameTarget::Studio);
+        let start = studio.level;
+        for _ in 0..5 {
+            studio.observe(40.0, Some(38.0));
+        }
+        assert_eq!(studio.level, start, "Studio waits for its own 60 ms threshold");
     }
 
 }
