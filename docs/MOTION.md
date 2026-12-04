@@ -28,6 +28,8 @@ driven by keeping the thing alive for a beat after its owner says it is gone.
 | `list_fx::IN` / `OUT` | 0.20 / 0.16 | search results arriving / leaving |
 | `exit_fx::EXIT` | 0.22 | any floating layer that vanished, faded from its own last shapes |
 | `layout_fx::TAU` | 0.055 | time constant of a smoothed chrome height (~0.2 s to settle) |
+| `panel_fx::IN` / `OUT` | 0.24 / 0.20 | a docked panel arriving / leaving the dock |
+| `welcome::PAGE_SECS` | 0.26 | the setup wizard's step cross-fade |
 | `splash::INTRO_END` | 1.80 | the startup wordmark |
 
 Easing is `out_cubic` (`motion::ease_out`); `motion::spring` overshoots to about
@@ -65,6 +67,17 @@ Easing is `out_cubic` (`motion::ease_out`); `motion::spring` overshoots to about
   contents change, which is what made the ribbon jump when switching from Script
   to UI. The panel reports its natural height each frame and is drawn at a value
   that chases it (`motion::chase`), clipped to the panel while it travels.
+- **`panel_fx.rs`** — entrance and exit for the **docked** panels, which
+  `exit_fx` deliberately skips. `enter(ui, key)` reports an opacity ramp the
+  `TabViewer` applies to the panel's `Ui`; `tick` diffs the panels drawn last
+  frame against the tabs still in the dock and fades the ones that left. A
+  departing Explorer / Properties / Output dissolves with its **real** last
+  paint, borrowed from the snapshot `panel_cache.rs` already keeps — nothing is
+  captured per frame for this. Any other panel falls back to three rects of
+  chrome. Still docked but not drawn (a background tab) is not a close.
+- **`top_cluster.rs`** — not motion, but the same class of bug: the top row's
+  right-hand cluster is planned from the points actually left over, so it folds
+  into an overflow menu instead of overlapping the ribbon tabs. See below.
 - **`ui_bounds.rs`** — not motion, but the reason motion looked broken on a
   phone: `window_rect` is the constrain rect floating surfaces must use, with the
   soft keyboard's strip put back. See below.
@@ -127,9 +140,27 @@ fade) while the live rows re-flow underneath, and new matches fade up in place.
 The matching set is only walked when the list is rebuilt, never per frame, and
 scrolling never produces a ghost.
 
+## Nothing overlaps at any scale
+
+The Studio top row used to reserve a hard-coded 360 points for its right-hand
+cluster, while the cluster itself was wider than that and grew with the language
+(two of its buttons were text pills). At a narrow width or a high interface
+scale the ribbon tabs and the cluster drew over each other.
+
+Now every action is one fixed-size icon, and `top_cluster::fit(budget, n)`
+decides how many stay out before anything is positioned. The tabs reserve the
+plan's real width and are clipped to their own region. The budget is measured in
+**points**, which already carry both the display's DPI and the user's interface
+scale, so one arithmetic covers a 3× phone and a 200% desktop.
+
+Folding one action into a menu saves nothing — the menu button costs what the
+action did — so the plan either shows everything or folds at least two. The
+account and the overflow button never fold. The planning is pure and unit
+tested across every budget from 0 to 900 points.
+
 ## CI
 
 `.github/workflows/android-apk.yml` runs `motion::`, `splash::`, `window_fx::`,
-`list_fx::`, `start_fx::`, `ui_bounds::`, `exit_fx::` and `layout_fx::` unit tests
-on the host. The modules are registered unconditionally in `src/lib.rs` for that
+`list_fx::`, `start_fx::`, `ui_bounds::`, `exit_fx::`, `layout_fx::`,
+`panel_fx::`, `top_cluster::` and `welcome::` unit tests on the host. The modules are registered unconditionally in `src/lib.rs` for that
 reason, even where only Android instantiates them.

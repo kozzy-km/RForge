@@ -125,10 +125,19 @@ impl Editor {
         const W: f32 = 300.0;
         let button = self.ui_rects.get("account").copied();
         let screen = crate::ui_bounds::window_rect(ctx);
-        let pos = match button {
-            Some(r) => egui::pos2((r.max.x - W).max(screen.min.x + 8.0), r.max.y + 6.0),
-            None => egui::pos2(screen.max.x - W - 8.0, screen.min.y + 40.0),
-        };
+        // Anchor to the button itself and let egui pick the side that fits: the
+        // Start Page's account button is at the *bottom* of the rail, so a
+        // hard-coded "below the button" position pushed the dialog off screen.
+        // With no button on screen (the first-launch setup), it opens in the
+        // top-right corner instead.
+        let anchor = button.unwrap_or_else(|| {
+            let right = screen.max.x - 8.0;
+            let left = (right - W).max(screen.min.x + 8.0);
+            egui::Rect::from_min_max(
+                egui::pos2(left, screen.min.y + 8.0),
+                egui::pos2(right, screen.min.y + 8.0),
+            )
+        });
         let pal = theme::current();
         let frame = egui::Frame::new()
             .fill(pal.popup_bg)
@@ -141,10 +150,10 @@ impl Editor {
                 color: egui::Color32::from_black_alpha(if pal.is_light { 45 } else { 110 }),
             });
         let shown = egui::Popup::new(
-            egui::Id::new("account_popover"), ctx.clone(), pos, egui::LayerId::background(),
+            egui::Id::new("account_popover"), ctx.clone(), anchor, egui::LayerId::background(),
         )
         .kind(egui::PopupKind::Menu)
-        .align_alternatives(&[])
+        .gap(6.0)
         .frame(frame)
         .show(|ui| {
             ui.set_width(W);
@@ -203,9 +212,11 @@ impl Editor {
                     ui.add_space(3.0);
                     match (&me, signed, checking) {
                         (Some(m), true, _) => {
-                            ui.label(RichText::new(disp(m)).size(15.0).strong().color(pal.text));
+                            ui.label(RichText::new(disp(m)).size(16.0).strong().color(pal.text));
                             ui.add_space(2.0);
                             ui.label(RichText::new(format!("@{}", m.name)).size(12.0).color(pal.text_muted));
+                            ui.add_space(6.0);
+                            status_chip(ui, &t("Signed in"), pal.success);
                         }
                         (_, _, true) => {
                             let who = match &a.state {
@@ -221,9 +232,11 @@ impl Editor {
                             });
                         }
                         _ => {
-                            ui.label(RichText::new(t("Not signed in")).size(15.0).strong().color(pal.text));
+                            ui.label(RichText::new(t("Not signed in")).size(16.0).strong().color(pal.text));
                             ui.add_space(2.0);
                             ui.label(RichText::new(t("Sign in to open your places")).size(12.0).color(pal.text_muted));
+                            ui.add_space(6.0);
+                            status_chip(ui, &t("Working offline"), pal.text_dim);
                         }
                     }
                 });
@@ -323,13 +336,20 @@ impl Editor {
                     }
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
                 } else {
+                    // The browser flow is the way in almost everyone takes, so
+                    // it carries the accent; the cookie field below is the
+                    // fallback and reads as secondary.
                     let browser = ui.add_enabled(
                         !a.busy(),
-                        egui::Button::new(RichText::new(t("Sign in with your browser")).color(pal.text))
-                            .fill(pal.card)
-                            .stroke(egui::Stroke::new(1.0, pal.border))
-                            .corner_radius(8.0)
-                            .min_size(egui::vec2(ui.available_width(), 28.0)),
+                        egui::Button::new(
+                            RichText::new(t("Sign in with your browser"))
+                                .size(13.5)
+                                .strong()
+                                .color(pal.text_on_accent),
+                        )
+                        .fill(if a.busy() { pal.pill_bg } else { pal.accent_hero })
+                        .corner_radius(9.0)
+                        .min_size(egui::vec2(ui.available_width(), 34.0)),
                     );
                     ui.add_space(4.0);
                     ui.label(
@@ -351,10 +371,11 @@ impl Editor {
                     go |= ui
                         .add_enabled(
                             ready,
-                            egui::Button::new(RichText::new(label).color(pal.text_on_accent))
-                                .fill(pal.accent_hero)
-                                .corner_radius(8.0)
-                                .min_size(egui::vec2(76.0, 28.0)),
+                            egui::Button::new(RichText::new(label).color(pal.text))
+                                .fill(pal.card)
+                                .stroke(egui::Stroke::new(1.0, pal.border))
+                                .corner_radius(9.0)
+                                .min_size(egui::vec2(84.0, 30.0)),
                         )
                         .clicked();
                     if (signed || !accounts.is_empty() || a.quick.is_some())
@@ -444,20 +465,32 @@ impl Editor {
             ui.add_space(6.0);
         }
 
-        // Footer: the account's facts in one quiet line.
+        // Footer: the account's facts as two quiet chips. It used to be one
+        // line of "ID 123 · R15 avatar · login keyring", which is the sort of
+        // detail that makes a launcher look like a debug panel. The ID is still
+        // there — tap it to copy — and where the session is stored moved into
+        // its tooltip.
         if signed {
             divider(ui);
-            pad(ui, 14.0, 8.0, |ui| {
+            pad(ui, 14.0, 10.0, |ui| {
                 let avatar = match a.avatar() {
                     Some(l) => if l.r15 { t("R15 avatar") } else { t("R6 avatar") },
                     None => t("default body"),
                 };
-                let id = active.map(|i| format!("ID {i}")).unwrap_or_default();
                 let place = match a.source {
-                    Some(CookieSource::Keyring) | Some(CookieSource::File { imported: true }) => t("login keyring"),
-                    _ => t("cookie file"),
+                    Some(CookieSource::Keyring) | Some(CookieSource::File { imported: true }) => t("Saved in the system keyring"),
+                    _ => t("Saved in a cookie file"),
                 };
-                ui.label(RichText::new(format!("{id}  ·  {avatar}  ·  {place}")).size(11.0).color(pal.text_muted));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if let Some(id) = active {
+                        let label = format!("ID {id}");
+                        if fact_chip(ui, &label).on_hover_text(format!("{place}\n{}", t("Click to copy"))).clicked() {
+                            ui.ctx().copy_text(id.to_string());
+                        }
+                    }
+                    fact_chip(ui, &avatar);
+                });
             });
         }
 
@@ -532,13 +565,50 @@ fn pop_row(ui: &mut egui::Ui, icon: &str, label: &str, enabled: bool) -> egui::R
     let label_cow = t(label);
     let label = label_cow.as_ref();
     let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
-    let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), sense);
-    if enabled && resp.hovered() {
-        ui.painter().rect_filled(r.shrink2(egui::vec2(6.0, 1.0)), 6.0, pal.hover);
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), sense);
+    let hov = crate::motion::hover(ui.ctx(), resp.id.with("hov"), enabled && resp.hovered());
+    if hov > 0.001 {
+        ui.painter().rect_filled(
+            r.shrink2(egui::vec2(6.0, 1.0)),
+            egui::CornerRadius::same(8),
+            crate::motion::fade(pal.hover, hov),
+        );
     }
     let c = if enabled { pal.text } else { pal.text_dim };
     let ir = egui::Rect::from_center_size(egui::pos2(r.min.x + 30.0, r.center().y), egui::vec2(17.0, 17.0));
     rustudio_engine::ti::paint(ui.painter(), ir, icon, if enabled { pal.text_muted } else { pal.divider });
     ui.painter().text(egui::pos2(r.min.x + 52.0, r.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(13.0), c);
     resp.on_hover_cursor(if enabled { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Default })
+}
+
+/// A small rounded status pill with a coloured dot: "Signed in", "Working
+/// offline". Reads at a glance, where a sentence of status text did not.
+fn status_chip(ui: &mut egui::Ui, label: &str, color: egui::Color32) {
+    let pal = theme::current();
+    let font = egui::FontId::proportional(11.0);
+    let tw = ui.painter().layout_no_wrap(label.to_string(), font.clone(), pal.text).size().x;
+    let (r, _) = ui.allocate_exact_size(egui::vec2(tw + 26.0, 20.0), egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(r, egui::CornerRadius::same(10), crate::motion::fade(color, 0.16));
+    p.circle_filled(egui::pos2(r.min.x + 10.0, r.center().y), 3.0, color);
+    p.text(
+        egui::pos2(r.min.x + 18.0, r.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        font,
+        pal.text_muted,
+    );
+}
+
+/// A quiet, clickable fact chip for the account footer.
+fn fact_chip(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let pal = theme::current();
+    let font = egui::FontId::proportional(11.0);
+    let tw = ui.painter().layout_no_wrap(label.to_string(), font.clone(), pal.text).size().x;
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(tw + 18.0, 22.0), egui::Sense::click());
+    let hov = crate::motion::hover(ui.ctx(), resp.id.with("hov"), resp.hovered());
+    let p = ui.painter();
+    p.rect_filled(r, egui::CornerRadius::same(11), crate::motion::mix(pal.pill_bg, pal.pill_hover, hov));
+    p.text(r.center(), egui::Align2::CENTER_CENTER, label, font, pal.text_muted);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

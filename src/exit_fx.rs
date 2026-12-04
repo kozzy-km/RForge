@@ -157,7 +157,7 @@ pub fn tick(ctx: &Context) {
 /// Multiply a shape's opacity by `a`. `Color32` is premultiplied, so
 /// `gamma_multiply` is the correct operation — rebuilding it from r/g/b would
 /// shift the hue as it fades.
-fn fade_shape(shape: &mut Shape, a: f32) {
+pub(crate) fn fade_shape(shape: &mut Shape, a: f32) {
     match shape {
         Shape::Noop => {}
         Shape::Vec(shapes) => {

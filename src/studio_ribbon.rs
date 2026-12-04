@@ -141,6 +141,82 @@ fn top_icon(ui: &mut egui::Ui, icon: &str, color: Color32, enabled: bool) -> egu
     resp
 }
 
+/// One icon-only cluster button, with its status dot and count badge. The
+/// tooltip carries the words the button no longer does, so nothing is lost by
+/// dropping the labels — and the width stops depending on the language.
+fn cluster_icon(ui: &mut egui::Ui, item: &crate::top_cluster::Item) -> egui::Response {
+    cluster_glyph(ui, item.action.icon(), &item.tip, item.dot, item.badge, item.enabled)
+}
+
+/// The overflow button: the same footprint as an action, so folding one action
+/// into the menu never makes the row wider than it was.
+fn cluster_more_icon(ui: &mut egui::Ui, badge: usize, tip: &str) -> egui::Response {
+    cluster_glyph(ui, "dots-vertical", tip, None, badge, true)
+}
+
+fn cluster_glyph(
+    ui: &mut egui::Ui,
+    icon: &str,
+    tip: &str,
+    dot: Option<Color32>,
+    badge: usize,
+    enabled: bool,
+) -> egui::Response {
+    let pal = theme::current();
+    let resp = top_icon(ui, icon, pal.text, enabled);
+    let r = resp.rect;
+    if let Some(col) = dot {
+        let c = egui::pos2(r.max.x - 5.0, r.max.y - 4.0);
+        // A ring of the bar colour keeps the dot legible over the glyph.
+        ui.painter().circle_filled(c, 3.6, pal.bar);
+        ui.painter().circle_filled(c, 2.4, col);
+    }
+    if badge > 0 {
+        let label = if badge > 99 { "99+".to_string() } else { badge.to_string() };
+        let font = egui::FontId::proportional(9.0);
+        let tw = ui.painter().layout_no_wrap(label.clone(), font.clone(), pal.text_on_accent).size().x;
+        let bw = (tw + 6.0).max(12.0);
+        let br = Rect::from_min_size(egui::pos2(r.max.x - bw, r.min.y - 1.0), Vec2::new(bw, 11.0));
+        ui.painter().rect_filled(br, egui::CornerRadius::same(6), pal.accent_hero);
+        ui.painter().text(br.center(), egui::Align2::CENTER_CENTER, label, font, pal.text_on_accent);
+    }
+    resp.on_hover_text(tip.to_string())
+}
+
+/// A row of the overflow menu: icon, the label the bar dropped, and the count.
+fn cluster_menu_row(ui: &mut egui::Ui, item: &crate::top_cluster::Item) -> egui::Response {
+    let pal = theme::current();
+    let label = rustudio_core::i18n::t(item.action.label());
+    let text = if item.badge > 0 { format!("{label} ({})", item.badge) } else { label.into_owned() };
+    let font = egui::FontId::proportional(13.0);
+    let tw = ui.painter().layout_no_wrap(text.clone(), font.clone(), pal.text).size().x;
+    let w = (tw + 52.0).max(196.0);
+    let sense = if item.enabled { Sense::click() } else { Sense::hover() };
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 30.0), sense);
+    let hov = crate::motion::hover(ui.ctx(), resp.id.with("hov"), item.enabled && resp.hovered());
+    if hov > 0.001 {
+        ui.painter().rect_filled(r, egui::CornerRadius::same(7), crate::motion::fade(pal.hover, hov));
+    }
+    let ir = Rect::from_center_size(egui::pos2(r.min.x + 18.0, r.center().y), Vec2::splat(16.0));
+    rustudio_engine::ti::paint(
+        ui.painter(),
+        ir,
+        item.action.icon(),
+        if item.enabled { pal.text_muted } else { pal.text_dim },
+    );
+    if let Some(col) = item.dot {
+        ui.painter().circle_filled(egui::pos2(r.min.x + 28.0, r.center().y - 6.0), 3.0, col);
+    }
+    ui.painter().text(
+        egui::pos2(r.min.x + 36.0, r.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        font,
+        if item.enabled { pal.text } else { pal.text_dim },
+    );
+    resp.on_hover_text(item.tip.clone())
+}
+
 fn tool_key(t: Tool) -> &'static str {
     match t {
         Tool::None => "tool.none",
@@ -159,6 +235,7 @@ impl Editor {
         let pal = theme::current();
         let mode = self.game.play.as_ref().map(|p| p.mode);
         let full = ui.max_rect();
+        let mut chosen: Option<crate::top_cluster::TopAction> = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(4.0, 0.0);
             let mut picked = None;
@@ -243,13 +320,28 @@ impl Editor {
                 self.plugin_mode = !self.plugin_mode;
             }
 
-            // The tabs, centred like Studio's.
-            let tab_w = if full.width() < 1150.0 { 60.0 } else { 80.0 };
-            let tabs_total = tab_w * 6.0 + 36.0;
-            let max_right = full.max.x - 360.0;
-            let ideal_x0 = full.center().x - tab_w * 7.0 / 2.0;
+            // The right-hand cluster is planned *before* anything is placed:
+            // it takes the points actually left after the run controls and the
+            // tabs, and folds what does not fit into an overflow menu. The tabs
+            // then reserve its real width instead of a hard-coded 360, which is
+            // what used to let the two overlap (src/top_cluster.rs).
+            let cluster = self.top_cluster_items();
             let left_x = ui.cursor().min.x;
             let base_min_left = (full.min.x + 190.0).max(left_x + 4.0);
+            let prefer_tab = if full.width() < 1150.0 { 60.0 } else { 80.0 };
+            let budget = full.max.x
+                - base_min_left
+                - (prefer_tab * 6.0 + 36.0)
+                - crate::top_cluster::EDGE;
+            let plan = crate::top_cluster::fit(budget, cluster.len());
+            let max_right = full.max.x - plan.width - crate::top_cluster::EDGE;
+
+            // The tabs, centred like Studio's, and narrowed if the row is tight
+            // so they still fit between the run controls and the cluster.
+            let region = (max_right - base_min_left).max(0.0);
+            let tab_w = prefer_tab.min(((region - 36.0) / 6.0).max(24.0));
+            let tabs_total = tab_w * 6.0 + 36.0;
+            let ideal_x0 = full.center().x - tab_w * 7.0 / 2.0;
             let min_left = if cfg!(target_os = "android") {
                 // Make room for Android quick-action buttons when width permits,
                 // without ever pushing the ribbon tabs into the right-side buttons.
@@ -359,9 +451,15 @@ impl Editor {
                 x0 + active_idx as f32 * tab_w,
                 crate::motion::CARD,
             );
+            // Everything the strip draws is clipped to its own region, so even
+            // a row too narrow for six tabs cannot spill onto the cluster.
+            let tab_p = ui.painter().with_clip_rect(Rect::from_min_max(
+                egui::pos2(min_left, full.min.y),
+                egui::pos2(max_right, full.max.y),
+            ));
             let pill = Rect::from_min_size(egui::pos2(pill_x, y), egui::vec2(tab_w - 4.0, 24.0));
-            ui.painter().rect_filled(pill, 6.0, pal.tab_active);
-            ui.painter().rect_stroke(pill, 6.0, egui::Stroke::new(1.0, pal.border_strong), egui::StrokeKind::Inside);
+            tab_p.rect_filled(pill, 6.0, pal.tab_active);
+            tab_p.rect_stroke(pill, 6.0, egui::Stroke::new(1.0, pal.border_strong), egui::StrokeKind::Inside);
             for (i, t) in RibbonTab::ALL.into_iter().enumerate() {
                 let r = Rect::from_min_size(egui::pos2(x0 + i as f32 * tab_w, y), egui::vec2(tab_w - 4.0, 24.0));
                 let resp = ui.interact(r, egui::Id::new(("ribbon_tab", i)), Sense::click());
@@ -369,11 +467,11 @@ impl Editor {
                 // Hover wash fades in over the sliding pill.
                 let h = crate::motion::hover(ui.ctx(), resp.id.with("mv"), resp.hovered() && !active);
                 if h > 0.0 {
-                    ui.painter().rect_filled(r, 6.0, crate::motion::fade(pal.tab_hover, h));
+                    tab_p.rect_filled(r, 6.0, crate::motion::fade(pal.tab_hover, h));
                 }
                 let col = crate::motion::mix(pal.text_muted, pal.text, if active { 1.0 } else { h * 0.6 });
                 let font = egui::FontId::proportional(13.0);
-                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, rustudio_core::i18n::t(t.label()), font, col);
+                tab_p.text(r.center(), egui::Align2::CENTER_CENTER, rustudio_core::i18n::t(t.label()), font, col);
                 self.ui_rects.insert(tab_rect_key(t), r);
                 if resp.clicked() {
                     self.ui.tab = t;
@@ -381,14 +479,14 @@ impl Editor {
             }
             let plus = Rect::from_min_size(egui::pos2(x0 + 6.0 * tab_w + 26.0, y), egui::vec2(24.0, 24.0));
             let font = egui::FontId::proportional(15.0);
-            ui.painter().text(plus.center(), egui::Align2::CENTER_CENTER, "+", font, pal.text_muted);
+            tab_p.text(plus.center(), egui::Align2::CENTER_CENTER, "+", font, pal.text_muted);
             ui.interact(plus, egui::Id::new("ribbon_tab_add"), Sense::hover())
                 .on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Custom tabs"), rustudio_core::i18n::t("not in RForge yet")));
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
-                // The account: a round button and its menu (Add Account, Log Out).
-                let (r, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                ui.spacing_mut().item_spacing = egui::vec2(crate::top_cluster::GAP, 0.0);
+                // The account never folds away: it is how you sign in.
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(crate::top_cluster::AVATAR_W), Sense::click());
                 self.paint_account_avatar(ui, r);
                 self.ui_rects.insert("account", r);
                 let resp = resp.on_hover_text(self.game.account.status_short());
@@ -396,48 +494,129 @@ impl Editor {
                     self.game.account.open = !self.game.account.open;
                     self.game.account.adding = false;
                 }
-                top_icon(ui, "bell", pal.text, false).on_hover_text(format!("{}: {}", rustudio_core::i18n::t("Notifications"), rustudio_core::i18n::t("not in RForge yet")));
-                let tc = match (&self.game.doc.cloud, &self.cloud.status) {
-                    (Some(o), Some((u, s))) if *u == o.universe_id => {
-                        self.describe_team_create_status(*u, s)
-                    }
-                    _ => rustudio_core::i18n::t("Open a Team Create place to see its live collaborators").into_owned(),
-                };
-                if top_icon(ui, "users-group", pal.text, true).on_hover_text(tc).clicked() {self.cloud.live_collaborators_open=true;}
-                let share_tip = if self.game.doc.cloud.is_some() {
-                    rustudio_core::i18n::t("Copy Roblox Experience link")
-                } else {
-                    rustudio_core::i18n::t("Share / Collaborate")
-                };
-                if top_icon(ui, "share", pal.text, true).on_hover_text(share_tip).clicked() {
-                    if let Some(cloud) = &self.game.doc.cloud {
-                        let url = format!("https://www.roblox.com/games/{}", cloud.place_id);
-                        ui.ctx().copy_text(url.clone());
-                        self.info(format!("{}: {url}", rustudio_core::i18n::t("Copied place link")));
-                    } else {
-                        self.cloud.live_collaborators_open = true;
+
+                // The actions that fit, most important nearest the account.
+                let first = plan.start(cluster.len());
+                for item in cluster[first..].iter().rev() {
+                    let resp = cluster_icon(ui, item);
+                    self.register_cluster_rect(item.action, resp.rect);
+                    if resp.clicked() && item.enabled {
+                        chosen = Some(item.action);
                     }
                 }
-                // Local-file handoff (not Roblox publishing): share the .rbxl/.rbxm
-                // file via the system share sheet, or serve it over LAN with a QR.
-                if top_icon(ui, "device-floppy", pal.text, true).on_hover_text(rustudio_core::i18n::t("Share file…")).clicked() {
-                    self.handoff.share_file(&self.game.doc);
+
+                // Everything else, behind one button of the same size.
+                if plan.overflow {
+                    let hidden = &cluster[..first];
+                    let badge = hidden.iter().map(|i| i.badge).sum::<usize>();
+                    let more = cluster_more_icon(ui, badge, &rustudio_core::i18n::t("More actions"));
+                    // A folded File Sync or MCP still anchors its popover to
+                    // this button, so the menu never hides a working panel.
+                    for item in hidden {
+                        self.register_cluster_rect(item.action, more.rect);
+                    }
+                    let mut pick = None;
+                    egui::Popup::menu(&more)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+                        .show(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
+                            for item in hidden {
+                                if cluster_menu_row(ui, item).clicked() && item.enabled {
+                                    pick = Some(item.action);
+                                    ui.close();
+                                }
+                            }
+                        });
+                    if pick.is_some() {
+                        chosen = pick;
+                    }
                 }
-                if top_icon(ui, "qrcode", pal.text, true).on_hover_text(rustudio_core::i18n::t("Send to PC (QR)")).clicked() {
-                    self.handoff.send_to_pc(&self.game.doc);
-                }
-                let collab_btn = egui::Button::new(egui::RichText::new(rustudio_core::i18n::t("Collaborate")).size(12.5).color(pal.text))
-                    .fill(pal.pill_bg)
-                    .stroke(egui::Stroke::new(1.0, pal.border))
-                    .corner_radius(egui::CornerRadius::same(6))
-                    .min_size(Vec2::new(0.0, 24.0));
-                if ui.add(collab_btn).clicked() {self.cloud.live_collaborators_open=true;}
-                // (right to left: the MCP button sits left of Collaborate)
-                self.mcp_top_button(ui);
-                // (and File Sync left of MCP)
-                self.file_sync_top_button(ui);
             });
         });
+        if let Some(action) = chosen {
+            self.run_top_action(action, ui.ctx());
+        }
+    }
+
+    /// This frame's cluster: tooltips, status dots and counts, in the order
+    /// [`crate::top_cluster::ORDER`] declares (least important first).
+    fn top_cluster_items(&self) -> Vec<crate::top_cluster::Item> {
+        use crate::top_cluster::{Item, TopAction};
+        let (fs_col, fs_text) = self.file_sync_status_text();
+        let fs_waiting = self.file_sync.pending.as_ref().map(|p| p.lines.len()).unwrap_or(0);
+        let (mcp_col, mcp_text) = self.mcp_status_text();
+        let mcp_clients = self.mcp.clients().len();
+        let tc = match (&self.game.doc.cloud, &self.cloud.status) {
+            (Some(o), Some((u, s))) if *u == o.universe_id => self.describe_team_create_status(*u, s),
+            _ => rustudio_core::i18n::t("Open a Team Create place to see its live collaborators").into_owned(),
+        };
+        let share_tip = if self.game.doc.cloud.is_some() {
+            rustudio_core::i18n::t("Copy Roblox Experience link")
+        } else {
+            rustudio_core::i18n::t("Share / Collaborate")
+        };
+        vec![
+            Item {
+                enabled: false,
+                ..Item::new(
+                    TopAction::Notifications,
+                    format!("{}: {}", rustudio_core::i18n::t("Notifications"), rustudio_core::i18n::t("not in RForge yet")),
+                )
+            },
+            Item::new(TopAction::ShareLink, share_tip),
+            Item::new(TopAction::SendToPc, rustudio_core::i18n::t("Send to PC (QR)")),
+            Item::new(TopAction::ShareFile, rustudio_core::i18n::t("Share file…")),
+            Item::new(TopAction::Collaborate, tc),
+            Item {
+                dot: Some(mcp_col),
+                badge: mcp_clients,
+                ..Item::new(TopAction::Mcp, format!("MCP server: {mcp_text}"))
+            },
+            Item {
+                dot: Some(fs_col),
+                badge: fs_waiting,
+                ..Item::new(TopAction::FileSync, format!("File Sync: {fs_text}"))
+            },
+        ]
+    }
+
+    /// Where an action's button is this frame. File Sync and MCP anchor their
+    /// popovers to these, so a folded action registers the overflow button.
+    fn register_cluster_rect(&mut self, action: crate::top_cluster::TopAction, r: Rect) {
+        use crate::top_cluster::TopAction;
+        let key = match action {
+            TopAction::FileSync => "filesync.button",
+            TopAction::Mcp => "mcp.button",
+            TopAction::Collaborate => "top.collaborate",
+            TopAction::ShareFile => "top.share_file",
+            TopAction::SendToPc => "top.send_to_pc",
+            TopAction::ShareLink => "top.share_link",
+            TopAction::Notifications => "top.notifications",
+        };
+        self.ui_rects.insert(key, r);
+    }
+
+    /// What a cluster action does — the same thing whether it was on the bar or
+    /// inside the overflow menu.
+    fn run_top_action(&mut self, action: crate::top_cluster::TopAction, ctx: &egui::Context) {
+        use crate::top_cluster::TopAction;
+        match action {
+            TopAction::Notifications => {}
+            TopAction::ShareLink => {
+                if let Some(cloud) = &self.game.doc.cloud {
+                    let url = format!("https://www.roblox.com/games/{}", cloud.place_id);
+                    ctx.copy_text(url.clone());
+                    self.info(format!("{}: {url}", rustudio_core::i18n::t("Copied place link")));
+                } else {
+                    self.cloud.live_collaborators_open = true;
+                }
+            }
+            TopAction::SendToPc => self.handoff.send_to_pc(&self.game.doc),
+            TopAction::ShareFile => self.handoff.share_file(&self.game.doc),
+            TopAction::Collaborate => self.cloud.live_collaborators_open = true,
+            TopAction::Mcp => self.mcp.panel_open = !self.mcp.panel_open,
+            TopAction::FileSync => self.file_sync.popover = !self.file_sync.popover,
+        }
     }
 
     fn ribbon_tools(&mut self, ui: &mut egui::Ui, act: &mut Option<String>) {

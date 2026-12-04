@@ -1541,7 +1541,9 @@ const DESC_FONT: f32 = 11.0;
 
 impl Dialog {
     /// Dedicated Themes page: Import/Export XML action bar, Built-in Themes grid
-    /// (Studio [default], Dark, Light, seasonal Christmas), and Imported custom XML themes.
+    /// (Creator [default], Studio, Light, seasonal Christmas), and Imported
+    /// custom XML themes. `Dark` is not offered: it is a near-duplicate of
+    /// Creator, and a saved choice of it migrates to Creator on launch.
     fn themes_page(&mut self, ui: &mut egui::Ui) {
         use crate::studio_ui::theme;
         let t = theme::current();
@@ -1636,7 +1638,6 @@ impl Dialog {
                 let mut builtins: Vec<(&str, &str, Option<&str>, theme::ThemePalette)> = vec![
                     ("creator", "Creator", Some("DEFAULT"), theme::creator_palette()),
                     ("studio", "Studio", None, theme::studio_palette()),
-                    ("dark", "Dark", None, theme::dark_palette()),
                     ("light", "Light", None, theme::light_palette()),
                 ];
                 if show_christmas {
