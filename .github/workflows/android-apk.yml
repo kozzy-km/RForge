@@ -317,6 +317,26 @@ jobs:
             echo "::error::the dev_log filter matched no tests (module renamed?)"
             exit 1
           fi
+          # Android is target_os = "android", not "linux": gating procfs on
+          # linux alone zeroed the RSS everywhere on a phone.
+          if ! cargo test --locked -p rustudio-core --lib platform:: 2>&1 | tee /tmp/cargo-platform.log; then
+            python3 tools/ci/annotate-errors.py /tmp/cargo-platform.log
+            exit 1
+          fi
+          if grep -qE 'test result: ok\. 0 passed' /tmp/cargo-platform.log; then
+            echo "::error::the platform filter matched no tests (module renamed?)"
+            exit 1
+          fi
+          # Section timing has to be free when nobody is measuring, and actually
+          # record when the Dev Log asks for it.
+          if ! cargo test --locked -p rustudio-core --lib forced_sections_tests 2>&1 | tee /tmp/cargo-bench.log; then
+            python3 tools/ci/annotate-errors.py /tmp/cargo-bench.log
+            exit 1
+          fi
+          if grep -qE 'test result: ok\. 0 passed' /tmp/cargo-bench.log; then
+            echo "::error::the forced_sections filter matched no tests (module renamed?)"
+            exit 1
+          fi
 
       # The brand marks must stay tintable (white ink, transparent background)
       # and the app icon opaque, or a mark vanishes on one of the two themes.

@@ -1905,6 +1905,16 @@ impl MeshPool {
         MeshPool { queue: queue.clone(), slabs: Vec::new(), next_id: 1, pending: Vec::new() }
     }
 
+    /// The GPU bytes the pool holds: every slab's vertex and index buffer,
+    /// plus uploads staged but not yet written. Slabs are allocated whole
+    /// (8 + 4 MB on Android), so this is what the driver actually gave us, not
+    /// what the meshes inside happen to use.
+    pub(crate) fn bytes(&self) -> u64 {
+        let slabs: u64 = self.slabs.iter().map(|s| s.vbuf.size() + s.ibuf.size()).sum();
+        let pending: u64 = self.pending.iter().map(|(_, _, _, b)| b.len() as u64).sum();
+        slabs + pending
+    }
+
     /// Drops trailing 48 MB slabs once all their ranges and pending uploads are freed.
     pub(crate) fn evict_empty_trailing(&mut self) {
         while self
@@ -6111,6 +6121,13 @@ impl Renderer {
     /// first frame). Reported in Settings -> Dev Log -> Memory.
     pub fn target_bytes(&self) -> u64 {
         self.target.as_ref().map(|t| t.bytes).unwrap_or(0)
+    }
+
+    /// GPU bytes the mesh slabs hold. Reported beside the render targets so the
+    /// Dev Log's memory breakdown covers what the renderer allocated, rather
+    /// than leaving the largest GPU pools inside "unattributed".
+    pub fn mesh_bytes(&self) -> u64 {
+        self.pool.bytes()
     }
 
     fn ensure_target(&mut self, rs: &egui_wgpu::RenderState, size: [u32; 2], samples: u32) -> bool {

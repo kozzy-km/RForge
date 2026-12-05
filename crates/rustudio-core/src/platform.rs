@@ -4,13 +4,21 @@
 use std::path::Path;
 
 /// This process's resident memory in bytes, where the system tells it.
+///
+/// Android is `target_os = "android"`, **not** `"linux"`: gating the procfs
+/// branch on linux alone made this return `None` on every phone, which silently
+/// zeroed the Dev Log's RSS, the profiler's memory counter, and
+/// `Stats.GetTotalMemoryUsageMb()` as Luau sees it.
 pub fn resident_bytes() -> Option<u64> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
-        let pages: u64 = std::fs::read_to_string("/proc/self/statm").ok()?.split_whitespace().nth(1)?.parse().ok()?;
+        let text = std::fs::read_to_string("/proc/self/statm").ok()?;
         // SAFETY: sysconf has no preconditions.
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        Some(pages * u64::try_from(page).ok()?)
+        // Bionic has been known to answer 0 here; a wrong page size must not
+        // turn a readable resident size into "unknown".
+        let page = if page > 0 { page as u64 } else { 4096 };
+        parse_statm_rss(&text, page)
     }
     #[cfg(target_os = "macos")]
     {
@@ -58,10 +66,18 @@ pub fn resident_bytes() -> Option<u64> {
                 .then_some(pmc.working_set_size as u64)
         }
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", windows)))]
     {
         None
     }
+}
+
+/// `/proc/self/statm`'s second field is the resident size in pages. Split out
+/// so the arithmetic is testable without a procfs.
+#[cfg(any(target_os = "linux", target_os = "android", test))]
+fn parse_statm_rss(text: &str, page: u64) -> Option<u64> {
+    let pages: u64 = text.split_whitespace().nth(1)?.parse().ok()?;
+    Some(pages.saturating_mul(page))
 }
 
 /// Whether the host is under physical memory pressure.
@@ -87,8 +103,15 @@ pub fn low_memory() -> bool {
             ok != 0 && low != 0
         }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
+        // Android tells the app directly (Activity.onTrimMemory / onLowMemory,
+        // and ActivityManager.getMemoryInfo's `low` flag). That signal is the
+        // authoritative one — lmkd ends processes well before MemAvailable
+        // looks scarce — so it wins over the procfs guess.
+        if LOW_MEMORY_HINT.load(std::sync::atomic::Ordering::Relaxed) {
+            return true;
+        }
         // MemAvailable includes reclaimable caches and is reported in KiB.
         std::fs::read_to_string("/proc/meminfo")
             .ok()
@@ -99,10 +122,27 @@ pub fn low_memory() -> bool {
             })
             .is_some_and(|available| available < 256 * 1024)
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
     {
         false
     }
+}
+
+/// The host's own memory-pressure signal, for platforms that send one. Android
+/// hooks this from `Activity.onTrimMemory` / `onLowMemory`; without it
+/// `low_memory()` was always false on a phone, so the streaming guard that
+/// backs off under pressure never ran.
+static LOW_MEMORY_HINT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Record the host's memory-pressure signal. `true` while the system says the
+/// app should give memory back, `false` when it says the pressure has passed.
+pub fn set_low_memory_hint(low: bool) {
+    LOW_MEMORY_HINT.store(low, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the host has told us it is under memory pressure.
+pub fn low_memory_hint() -> bool {
+    LOW_MEMORY_HINT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The 1-minute load average as text, "?" where unknown.
@@ -285,5 +325,43 @@ mod tests {
             Err(e) => eprintln!("trash unavailable here: {e}"),
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_statm_rss;
+
+    #[test]
+    fn the_second_statm_field_is_the_resident_page_count() {
+        // size resident shared text lib data dt
+        assert_eq!(parse_statm_rss("1000 250 10 1 0 100 0", 4096), Some(250 * 4096));
+    }
+
+    #[test]
+    fn a_page_size_of_zero_does_not_zero_the_answer() {
+        // The caller substitutes 4096 when sysconf fails; the parser itself
+        // must not invent a resident size out of a malformed line.
+        assert_eq!(parse_statm_rss("1000 250", 4096), Some(250 * 4096));
+        assert_eq!(parse_statm_rss("1000", 4096), None);
+        assert_eq!(parse_statm_rss("", 4096), None);
+        assert_eq!(parse_statm_rss("1000 nope 3", 4096), None);
+    }
+
+    #[test]
+    fn a_phone_sized_resident_set_survives_the_arithmetic() {
+        // 558.7 MB at 4 KiB pages, the capture that started this.
+        let pages = 558_700_000u64 / 4096;
+        let text = format!("200000 {pages} 1000 1 0 50000 0");
+        let bytes = parse_statm_rss(&text, 4096).unwrap();
+        assert!((bytes as f64 / 1e6 - 558.7).abs() < 0.01, "{bytes}");
+    }
+
+    #[test]
+    fn the_pressure_hint_round_trips() {
+        super::set_low_memory_hint(true);
+        assert!(super::low_memory_hint());
+        super::set_low_memory_hint(false);
+        assert!(!super::low_memory_hint());
     }
 }

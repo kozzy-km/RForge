@@ -30,6 +30,25 @@ def strip(src):
                 else:
                     i += 1
             continue
+        # Raw strings: r"...", r#"..."#, br##"..."##. Their bodies are opaque,
+        # and Luau snippets embedded in tests are full of braces -- without this
+        # the checker reports a phantom unclosed brace and a real one hides.
+        if c in 'rb' and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] == '_')):
+            j = i
+            if src[j] == 'b':
+                j += 1
+            if j < n and src[j] == 'r':
+                k = j + 1
+                hashes = 0
+                while k < n and src[k] == '#':
+                    hashes += 1
+                    k += 1
+                if k < n and src[k] == '"':
+                    close = '"' + '#' * hashes
+                    end = src.find(close, k + 1)
+                    i = n if end < 0 else end + len(close)
+                    out.append('""')
+                    continue
         if c == '"':
             i += 1
             while i < n:

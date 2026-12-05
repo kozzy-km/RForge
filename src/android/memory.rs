@@ -105,9 +105,13 @@ pub fn log_trim(level: i32, critical: bool) {
     if level >= 20 {
         let _ = super::lifecycle::take_low_memory();
     }
+    let mb = resident_mb().unwrap_or(0);
     log::info!(
-        "memory: trimmed caches for onTrimMemory(level={level}, critical={critical}) at {} MB resident",
-        resident_mb().unwrap_or(0)
+        "memory: trimmed caches for onTrimMemory(level={level}, critical={critical}) at {mb} MB resident"
+    );
+    rustudio_core::dev_log::warn(
+        rustudio_core::dev_log::Area::Memory,
+        format!("Android onTrimMemory level {level} (critical={critical}) at {mb} MB resident: caches trimmed"),
     );
 }
 
@@ -118,11 +122,18 @@ pub fn tick(doing: &str) {
     let now = Instant::now();
     if super::lifecycle::take_low_memory() {
         rustudio_core::heap::trim();
+        // The system's own pressure signal, which `platform::low_memory()` could
+        // not see on Android before: the streaming back-off reads it.
+        rustudio_core::platform::set_low_memory_hint(true);
+        let mb = resident_mb().unwrap_or(0);
+        let device = device_line();
         log::warn!(
-            "memory: the system is low on memory at {} MB resident{}{}",
-            resident_mb().unwrap_or(0),
-            device_line(),
+            "memory: the system is low on memory at {mb} MB resident{device}{}",
             if doing.is_empty() { String::new() } else { format!(", {doing}") }
+        );
+        rustudio_core::dev_log::warn(
+            rustudio_core::dev_log::Area::Memory,
+            format!("Android is low on memory at {mb} MB resident{device}: free heap pages returned"),
         );
     }
     let mut w = WATCH.lock().unwrap_or_else(|e| e.into_inner());
@@ -152,5 +163,15 @@ pub fn tick(doing: &str) {
     let doing = if doing.is_empty() { String::new() } else { format!(", {doing}") };
     let device = if first { device_line() } else { String::new() };
     log::info!("memory: {mb} MB resident{change}{doing}{device}");
+    rustudio_core::dev_log::event(
+        rustudio_core::dev_log::Area::Memory,
+        format!("{mb} MB resident{change}{doing}{device}"),
+    );
+    // The pressure flag has to be able to go back down, and onTrimMemory only
+    // ever reports it rising. `MemoryInfo.low` is the live answer, read on the
+    // same once-a-second cadence this watch already keeps.
+    if let Some(d) = device_memory() {
+        rustudio_core::platform::set_low_memory_hint(d.low);
+    }
     w.logged = Some((mb, now));
 }

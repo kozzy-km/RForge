@@ -891,6 +891,10 @@ impl Game {
         if self.play.is_some() {
             return;
         }
+        rustudio_core::dev_log::event(
+            rustudio_core::dev_log::Area::General,
+            format!("play started ({mode:?})"),
+        );
         self.edit_audio.stop_playback();
         {
             let mut sh = rustudio_engine::gui::share();
@@ -1379,7 +1383,22 @@ impl Game {
         }
     }
 
+    /// Bytes the play VMs hold (server + client). The Dev Log's memory
+    /// breakdown reads this; the fields themselves stay private.
+    pub fn lua_heap_bytes(&self) -> u64 {
+        self.play.as_ref().map_or(0, |s| {
+            s.server.as_ref().map_or(0, |x| x.runtime.lua.used_memory() as u64)
+                + s.client.as_ref().map_or(0, |x| x.runtime.lua.used_memory() as u64)
+        })
+    }
+
     pub fn stop_play(&mut self, host: &mut dyn GameHost) {
+        if self.play.is_some() {
+            rustudio_core::dev_log::event(
+                rustudio_core::dev_log::Area::General,
+                "play stopped",
+            );
+        }
         // (a teleport ends this session to start the destination's)
         let teleporting = self.teleport_to.is_some() || std::mem::take(&mut self.quiet_stop);
         if teleporting {

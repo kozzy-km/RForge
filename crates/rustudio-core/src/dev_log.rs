@@ -99,18 +99,27 @@ pub struct Entry {
     pub level: Level,
     pub area: Area,
     pub text: String,
+    /// How many times the same line arrived in a row after the first. A script
+    /// erroring every frame must not evict the rest of the history, so repeats
+    /// fold into the entry instead of pushing a new one.
+    pub repeats: u32,
 }
 
 impl Entry {
     /// One console line, as it is shown and as it is copied.
     pub fn line(&self) -> String {
-        format!(
+        let base = format!(
             "[{:>9.3}] {:<5} {:<7} {}",
             self.at,
             self.level.label(),
             self.area.label(),
             self.text
-        )
+        );
+        if self.repeats > 0 {
+            format!("{base}  (x{})", self.repeats + 1)
+        } else {
+            base
+        }
     }
 }
 
@@ -130,8 +139,17 @@ impl Ring {
         if self.paused {
             return;
         }
+        // The same line twice in a row folds into a repeat count. Without this
+        // a per-frame script error fills the ring in a second and the events
+        // that explain it are gone.
+        if let Some(last) = self.entries.back_mut() {
+            if last.level == level && last.area == area && last.text == text {
+                last.repeats = last.repeats.saturating_add(1);
+                return;
+            }
+        }
         self.text_bytes += text.len();
-        self.entries.push_back(Entry { at: now(), level, area, text });
+        self.entries.push_back(Entry { at: now(), level, area, text, repeats: 0 });
         while self.entries.len() > MAX_ENTRIES || self.text_bytes > MAX_TEXT_BYTES {
             match self.entries.pop_front() {
                 Some(old) => {
@@ -223,8 +241,8 @@ pub const MEM_KEYS: &[(&str, &str)] = &[
     ("3D render targets", "Scene colour, depth, MSAA and post-FX textures at the current scale."),
     ("Panel snapshots", "Retained paint of inactive docked panels (Explorer / Properties / Output)."),
     ("Texture pixels (loose)", "Decoded image pixels held in RAM before upload, capped by the texture cache."),
-    ("Meshes", "Loaded mesh vertex/index buffers."),
-    ("Luau heaps", "Script VM heaps (server + client)."),
+    ("Meshes", "GPU vertex + index slabs holding every loaded mesh."),
+    ("Luau heaps", "Play VM heaps (server + client); 0 while not playing."),
     ("Output log", "The Output panel's retained lines."),
     ("Dev Log buffer", "This console's own capped text."),
 ];
@@ -344,11 +362,15 @@ pub fn report_text() -> String {
         out.push_str(&format!("{:<22} {:>12}\n", r.name, figure));
     }
     out.push_str(&format!("{:<22} {:>10}\n", "Unattributed", fmt_bytes(rest)));
-    out.push_str("\n-- Timings (cumulative ms) --\n");
-    let mut totals = crate::bench::totals();
+    out.push_str("\n-- Timings (cumulative ms; only while the Dev Log page is open) --\n");
+    let mut totals = crate::bench::totals_with_calls();
     totals.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-    for (name, ms) in &totals {
-        out.push_str(&format!("{name:<34} {ms:>10.1} ms\n"));
+    for (name, ms, calls) in &totals {
+        let per = if *calls > 0 { ms / *calls as f64 } else { 0.0 };
+        out.push_str(&format!("{name:<30} {ms:>9.1} ms  {per:>7.3}/call  x{calls}\n"));
+    }
+    if totals.is_empty() {
+        out.push_str("(none: section timing is off unless the Dev Log page is open)\n");
     }
     out.push_str("\n-- Console --\n");
     for e in entries() {
@@ -400,6 +422,23 @@ mod tests {
         assert!(text_bytes() <= MAX_TEXT_BYTES, "{}", text_bytes());
         assert!(entries().len() < MAX_ENTRIES);
         assert!(dropped() > 0);
+    }
+
+    #[test]
+    fn a_repeated_line_folds_instead_of_evicting_the_history() {
+        let _g = reset();
+        event(Area::General, "the thing that matters");
+        for _ in 0..500 {
+            error(Area::Script, "same error every frame");
+        }
+        let e = entries();
+        assert_eq!(e.len(), 2, "the flood must not push the first line out");
+        assert_eq!(e[0].text, "the thing that matters");
+        assert_eq!(e[1].repeats, 499);
+        assert!(e[1].line().ends_with("(x500)"), "{}", e[1].line());
+        // A different line breaks the run and is kept on its own.
+        event(Area::General, "something else");
+        assert_eq!(entries().len(), 3);
     }
 
     #[test]
@@ -458,7 +497,7 @@ mod tests {
         let text = report_text();
         assert!(text.contains("-- Device / build --"));
         assert!(text.contains("-- Memory --"));
-        assert!(text.contains("-- Timings (cumulative ms) --"));
+        assert!(text.contains("-- Timings (cumulative ms; only while the Dev Log page is open) --"));
         assert!(text.contains("-- Console --"));
         assert!(text.contains("a render event"));
         assert!(text.contains("Resident (RSS)"));

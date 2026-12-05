@@ -1212,6 +1212,10 @@ impl Editor {
                     self.autosave.check_local_recovery(&path);
                 }
                 rustudio_core::load_trace::mark(&format!("opened ({n} instances)"));
+                rustudio_core::dev_log::event(
+                    rustudio_core::dev_log::Area::Assets,
+                    format!("opened {} ({n} instances)", path.display()),
+                );
                 self.info(format!("Opened {} ({n} instances)", path.display()));
             }
             Err(e) => self.error(format!("Could not open {}: {e}", path.display())),
@@ -1244,6 +1248,13 @@ impl Editor {
                 self.set_document(doc);
                 crate::project_config::set_active(Some(st.config.clone()));
                 self.project = Some(st);
+                rustudio_core::dev_log::event(
+                    rustudio_core::dev_log::Area::Assets,
+                    format!(
+                        "opened project \"{}\" ({n} instances, {synced} from files{place})",
+                        self.project.as_ref().map(|p| p.name.as_str()).unwrap_or(""),
+                    ),
+                );
                 self.info(format!(
                     "Opened project \"{}\" from {} ({n} instances, {synced} from files{place})",
                     self.project.as_ref().map(|p| p.name.as_str()).unwrap_or(""),
@@ -4188,6 +4199,10 @@ impl Editor {
         };
         self.auto_save_active_place_tab(&target.title);
         self.active_place_tab = Some(target_id);
+        rustudio_core::dev_log::event(
+            rustudio_core::dev_log::Area::General,
+            format!("switched to place tab \"{}\"", target.title),
+        );
         if target.cache_path.exists() && !target.is_team_create {
             self.drop_live_session();
             match std::fs::read(&target.cache_path) {
@@ -6597,6 +6612,12 @@ impl RustudioApp {
                 .map(|w| (w.id.clone(), !w.minimized));
             let is_open = found.is_some() || mobile_id.as_ref().is_some_and(|(_, vis)| *vis);
             let open = want.unwrap_or(!is_open);
+            if open != is_open {
+                rustudio_core::dev_log::event(
+                    rustudio_core::dev_log::Area::Ui,
+                    format!("{} {}", if open { "opened" } else { "closed" }, tab.title()),
+                );
+            }
             if let Some((mid, _)) = mobile_id {
                 if !open {
                     self.mobile_windows.close(&mid);
@@ -6898,6 +6919,28 @@ impl RustudioApp {
                 );
                 dl::set_bytes("Panel snapshots", ed.panel_cache.snapshot_bytes());
                 dl::set_bytes("Texture pixels (loose)", ed.game.textures.loose_bytes() as u64);
+                dl::set_bytes(
+                    "Meshes",
+                    ed.game.renderer.as_ref().map(|r| r.mesh_bytes()).unwrap_or(0),
+                );
+                dl::set_bytes("Luau heaps", ed.game.lua_heap_bytes());
+                // Section timing only while the Dev Log page is actually open:
+                // a phone that is not being measured pays nothing for it. This
+                // runs every 250 ms whether the dialog is open or not, so it
+                // also switches itself back off when the page closes.
+                let devlog_open = ed.ui.studio_settings.open
+                    && ed.ui.studio_settings.page == crate::studio_settings::RUSTUDIO_DEVLOG_PAGE;
+                if devlog_open != rustudio_core::bench::sections_forced() {
+                    dl::event(
+                        dl::Area::Ui,
+                        if devlog_open {
+                            "Dev Log opened: section timing on (Timings fills from here)"
+                        } else {
+                            "Dev Log closed: section timing off"
+                        },
+                    );
+                }
+                rustudio_core::bench::set_sections_forced(devlog_open);
                 dl::set_bytes(
                     "Output log",
                     ed.game.log.iter().map(|l| l.text.len() + l.at.len()).sum::<usize>() as u64,
