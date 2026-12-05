@@ -282,6 +282,10 @@ pub struct Editor {
     /// Plugin toolbars / menus / shortcuts as the editor draws them
     /// (src/plugin_host/ui_ribbon.rs).
     pub plugin_bar: crate::plugin_host::ui_ribbon::PluginUi,
+    /// The toolbar settings last handed to the plugin API. `set_editor_state`
+    /// takes a write lock on a global plugin threads read; the values change
+    /// when the person touches the toolbar, not every tick.
+    pub last_editor_state: Option<rustudio_engine::runtime::domains::testing::EditorState>,
     /// Plugin dock widgets' panels, CoreGui over the edit viewport, and the
     /// edit-mode input plugins hear (src/plugin_host/widgets_ui.rs).
     pub plugin_ui: crate::plugin_host::widgets_ui::PluginUi,
@@ -440,10 +444,6 @@ pub struct RustudioApp {
     crash_dialog: crate::crash_dialog::CrashDialogState,
     pub(crate) last_ui_frame: Option<Instant>,
     last_plugin_tick: Instant,
-    /// The toolbar settings last handed to the plugin API. `set_editor_state`
-    /// takes a write lock on a global plugin threads read; the values change
-    /// when the person touches the toolbar, not every tick.
-    pub last_editor_state: Option<rustudio_engine::runtime::domains::testing::EditorState>,
     plugins_ticked_between_frames: bool,
     /// The window's egui context, for the ticks run between frames.
     egui_ctx: Option<egui::Context>,
@@ -629,6 +629,7 @@ impl RustudioApp {
             builtin_tools,
             plugin_ui: Default::default(),
             plugin_bar: Default::default(),
+            last_editor_state: None,
             #[cfg(unix)]
             control: None,
             mcp: Default::default(),
@@ -896,7 +897,6 @@ impl RustudioApp {
             crash_dialog: crate::crash_dialog::CrashDialogState::from_pending_crash(),
             last_ui_frame: None,
             last_plugin_tick: Instant::now(),
-            last_editor_state: None,
             plugins_ticked_between_frames: false,
             egui_ctx: None,
             last_hidden_tick: Instant::now(),
