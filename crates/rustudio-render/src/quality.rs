@@ -1813,12 +1813,12 @@ mod tests {
 
         /// How many fixed 8 % steps it takes to reach `factor`, and the least
         /// number of frames each one costs. This is the crawl I6 replaces.
-        fn crawl_steps_to(factor: f32) -> u32 {
+        fn crawl_steps_to(factor: f32) -> usize {
             let mut n = 0;
             while RES_DOWN_STEP.powi(n) > factor {
                 n += 1;
             }
-            n as u32
+            n as usize
         }
 
         fn crawl_frames_per_step() -> u32 {
