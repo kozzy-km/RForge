@@ -459,7 +459,7 @@ mod tests {
     /// keeps cargo's parallel test threads from interleaving.
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    fn reset() -> std::sync::MutexGuard<'static, ()> {
+    pub(super) fn reset() -> std::sync::MutexGuard<'static, ()> {
         let guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         clear();
         set_paused(false);
@@ -587,6 +587,9 @@ mod tests {
 #[cfg(test)]
 mod ledger_tests {
     use super::*;
+    // The same lock the other dev_log tests hold: these registries are
+    // process-global, so a second lock would let the two modules interleave.
+    use super::tests::reset;
 
     #[test]
     fn a_gpu_pool_does_not_shrink_the_rss_remainder() {
