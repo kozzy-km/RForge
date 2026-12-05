@@ -105,6 +105,31 @@ pub const BASEPLATE_SIZE: [f32; 3] = [512.0, 20.0, 512.0];
 pub const BASEPLATE_COLOR: [u8; 3] = [99, 95, 98];
 pub const GRID_SPACING: f32 = 4.0;
 pub const GRID_EXTENT: f32 = 256.0;
+/// Height of the edit grid above the baseplate's top face.
+pub const GRID_Y: f32 = 0.1;
+/// Grid line opacity: every fourth line is a major one.
+pub const GRID_MAJOR_ALPHA: f32 = 0.32;
+pub const GRID_MINOR_ALPHA: f32 = 0.14;
+/// Distance fade of the edit grid, in studs. **Mirrored in `shader.wgsl`'s
+/// `fs_line`** (`(d - 80.0) / 260.0`); `grid_fade_matches_the_shader` fails if
+/// the two ever drift apart. G5 trims each line to the sphere where that fade
+/// reaches zero, so the fragments it would have blended at alpha 0 are never
+/// shaded at all.
+pub const GRID_FADE_START: f32 = 80.0;
+pub const GRID_FADE_END: f32 = 340.0;
+/// G5: smallest on-screen spacing, in rendered pixels, a minor grid line may
+/// have before it fades out. Below ~6 px the lines are a moiré rather than a
+/// grid, and every one of them is a full alpha-blended pass over the viewport.
+/// Majors take over as the minors fade, so the grid never disappears.
+pub const GRID_MIN_PX: f32 = 6.0;
+/// The crossfade width, as a multiple of `GRID_MIN_PX`: a line fades in over
+/// [min_px, min_px * this] so moving the camera never pops a line on or off.
+pub const GRID_LOD_FADE: f32 = 1.5;
+/// Weak GPUs (`GpuCaps::weak_reason`) ask for a wider spacing before a minor
+/// line is worth its fill. Adaptive by construction on top of this: the spacing
+/// is measured in *rendered* pixels, so when the resolution governor trims the
+/// target the grid drops detail with it, on every device.
+pub const GRID_LOD_BIAS_WEAK: f32 = 1.5;
 
 // Lighting defaults (used when the place's Lighting service lacks a value)
 pub const CLOCK_TIME: f32 = 14.0;

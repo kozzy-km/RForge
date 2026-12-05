@@ -358,6 +358,29 @@ now sit where Place A puts them (Attachment.WorldCFrame was missing).
 | Replication | physics movement is copied without Changed events (as in Roblox); property ops are de-duplicated per frame; removals walk only the removed subtree | Roblox docs (Changed doesn't fire for physics); rest estimated |
 | Self-test perf check | opens og.rbxl (or RUSTUDIO_PERF_PLACE), Play for 10 s after a 3 s warm-up, records average and 1% low; passes at ≥ 60 fps average | person's request |
 
+### Edit grid (G5: built for the camera, not for the worst case)
+
+The grid used to be the same 258 alpha-blended lines whatever the camera did,
+including the ones the line shader was about to fade to alpha 0. Now each line
+is trimmed to the sphere where that fade ends, and minor lines closer together
+on screen than the threshold crossfade out while the majors take over. The
+spacing is measured in **rendered** pixels, so the level of detail follows the
+adaptive resolution governor on every device without a second knob. Values in
+`mech.rs`, logic in `crates/rustudio-render/src/scene.rs` (`grid_lines_view`,
+`GridCache`), measurements in `docs/PERF_AUDIT.md` §7.
+
+| Value | Number | Source |
+|---|---|---|
+| Spacing / extent | 4 studs / ±256 studs | Studio's grid; the extent is half the baseplate's 512-stud side |
+| Height above the baseplate | 0.1 studs | estimated: avoids z-fighting with the top face |
+| Major / minor line alpha | 0.32 / 0.14 | estimated; every fourth line is major |
+| Distance fade | full to 80 studs, zero at 340 | `fs_line` in `shader.wgsl`; mirrored in `mech.rs` and checked by `grid_fade_matches_the_shader`, so the CPU trim and the GPU fade cannot drift apart |
+| Minimum on-screen spacing | 6 rendered px | estimated: below that the minors are a moiré, and each one is a full blended pass over the viewport |
+| LOD crossfade | over [6, 9] px | estimated: smoothstep, so moving the camera never pops a line on or off |
+| Weak-GPU LOD bias | × 1.5 | estimated: the `GpuCaps::weak_reason` class asks for wider spacing before a minor line pays for itself |
+| Majors | judged at 4× the spacing | they stand in for the four minors around them, so the grid never goes blank |
+| Orthographic views | LOD off | their spacing has no depth; they only get the distance trim |
+
 ### Adaptive quality governor (Android: resolution first, detail second)
 
 The 3D viewport buys back frame time with two knobs. **Pixels first**: they are

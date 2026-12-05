@@ -1268,6 +1268,17 @@ fn paint_pointer_demo(p: &egui::Painter, r: Rect, pal: &ThemePalette, time: f32,
 mod tests {
     use super::*;
 
+    /// `commit_scale` writes the **process-wide** UI-scale setting, and `go`
+    /// calls it too. Two tests that navigate and assert on that setting cannot
+    /// run at the same time: the round-trip test used to lose the race and fail
+    /// on CI (`main` 0ee5990) while nothing was wrong with the code. This lock
+    /// is test-only; the wizard itself is driven by one thread in the app.
+    static SCALE_SETTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn scale_guard() -> std::sync::MutexGuard<'static, ()> {
+        SCALE_SETTING.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn hidden_wizard_never_shows() {
         let w = Welcome::hidden();
@@ -1276,6 +1287,7 @@ mod tests {
 
     #[test]
     fn navigation_stays_inside_the_four_steps() {
+        let _scale = scale_guard();
         let mut w = Welcome::hidden();
         w.go(2);
         assert_eq!(w.page, 2);
@@ -1293,6 +1305,7 @@ mod tests {
         if std::env::var_os("RUSTUDIO_UI_SCALE").is_some() {
             return;
         }
+        let _scale = scale_guard();
         let mut w = Welcome::hidden();
         w.scale_auto = false;
         w.scale_pct = 125.0;

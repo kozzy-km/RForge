@@ -2549,6 +2549,75 @@
    "unit": "frames",
    "source": "estimated: frames discarded after a ribbon/panel animation stops; the first calm frame snaps the render target to its real size",
    "estimated": true
+  },
+  {
+   "name": "grid extent",
+   "group": "edit grid",
+   "value": 256.0,
+   "unit": "studs",
+   "source": "half the baseplate's 512-stud side (BASEPLATE_SIZE)"
+  },
+  {
+   "name": "grid height",
+   "group": "edit grid",
+   "value": 0.1,
+   "unit": "studs",
+   "source": "estimated: above the baseplate's top face so the lines do not z-fight",
+   "estimated": true
+  },
+  {
+   "name": "grid major line alpha",
+   "group": "edit grid",
+   "value": 0.32,
+   "unit": "alpha",
+   "source": "estimated: every fourth line",
+   "estimated": true
+  },
+  {
+   "name": "grid minor line alpha",
+   "group": "edit grid",
+   "value": 0.14,
+   "unit": "alpha",
+   "source": "estimated",
+   "estimated": true
+  },
+  {
+   "name": "grid distance fade start",
+   "group": "edit grid",
+   "value": 80.0,
+   "unit": "studs",
+   "source": "fs_line in shader.wgsl; mirrored in mech.rs and checked by grid_fade_matches_the_shader"
+  },
+  {
+   "name": "grid distance fade end",
+   "group": "edit grid",
+   "value": 340.0,
+   "unit": "studs",
+   "source": "fs_line's 80 + 260; G5 trims each line to this sphere so alpha-0 fragments are never shaded"
+  },
+  {
+   "name": "grid minimum line spacing",
+   "group": "edit grid",
+   "value": 6.0,
+   "unit": "rendered px",
+   "source": "estimated: below ~6 px the minor lines read as a moire, and each is a full alpha-blended pass",
+   "estimated": true
+  },
+  {
+   "name": "grid LOD crossfade width",
+   "group": "edit grid",
+   "value": 1.5,
+   "unit": "multiplier",
+   "source": "estimated: a line fades in over [min_px, 1.5 x min_px] so camera motion crossfades instead of popping",
+   "estimated": true
+  },
+  {
+   "name": "grid LOD bias on a weak GPU",
+   "group": "edit grid",
+   "value": 1.5,
+   "unit": "multiplier",
+   "source": "estimated: the GpuCaps::weak_reason class asks for wider spacing before a minor line is worth its fill",
+   "estimated": true
   }
  ]
 }

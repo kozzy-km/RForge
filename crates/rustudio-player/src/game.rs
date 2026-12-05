@@ -88,6 +88,12 @@ pub struct Game {
     /// *consumes* the query result, so the viewport hands it on to the
     /// performance overlay instead of leaving it nothing to show (I3).
     pub gpu_sample: Option<f32>,
+    /// A3: cached WireframeHandleAdornment geometry (`game_view::WireCache`).
+    pub(crate) wire_cache: crate::game_view::WireCache,
+    /// G5/A4: the edit grid, rebuilt only when the camera, the grid step or the
+    /// rendered target size actually change. The editor's viewport fills it
+    /// (`src/viewport.rs`), so it is public across the crate boundary.
+    pub grid_cache: rustudio_render::scene::GridCache,
     pub(crate) quality_cpu_ms: f32,
     /// The document's Highlights, kept from its change journal (viewport.rs).
     pub highlight_index: Option<rustudio_core::doc::ClassIndex>,
@@ -230,6 +236,8 @@ impl Game {
             adaptive_scale: Default::default(),
             quality_frame_at: None,
             gpu_sample: None,
+            wire_cache: Default::default(),
+            grid_cache: Default::default(),
             quality_cpu_ms: 0.0,
             highlight_index: None,
             effects: Default::default(),

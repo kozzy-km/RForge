@@ -167,6 +167,42 @@ jobs:
             exit 1
           fi
 
+      # G5/A4: the grid must only lose fragments the line shader already fades
+      # to zero, the LOD must follow the *rendered* target size, and an idle
+      # viewport must rebuild nothing. The fade constants are checked against
+      # shader.wgsl here, so the CPU trim and the GPU fade cannot drift apart.
+      - name: Edit grid LOD & cache unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: |
+          set -o pipefail
+          if ! cargo test --locked -p rustudio-render --lib scene::grid_tests 2>&1 | tee /tmp/render-grid.log; then
+            python3 tools/ci/annotate-errors.py /tmp/render-grid.log
+            exit 1
+          fi
+          if grep -qE 'test result: ok\. 0 passed' /tmp/render-grid.log; then
+            echo "::error::the grid filter matched no tests (module renamed?)"
+            exit 1
+          fi
+
+      # A3: WireframeHandleAdornment geometry is cached across frames; the cache
+      # must not survive a document switch.
+      - name: Viewport geometry cache unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: |
+          set -o pipefail
+          if ! cargo test --locked -p rustudio-player --lib game_view::wire_cache_tests 2>&1 | tee /tmp/player-wire.log; then
+            python3 tools/ci/annotate-errors.py /tmp/player-wire.log
+            exit 1
+          fi
+          if grep -qE 'test result: ok\. 0 passed' /tmp/player-wire.log; then
+            echo "::error::the wire cache filter matched no tests (module renamed?)"
+            exit 1
+          fi
+
       - name: Luau IntelliSense unit tests
         env:
           CARGO_PROFILE_TEST_DEBUG: 0
