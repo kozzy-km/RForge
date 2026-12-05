@@ -137,6 +137,8 @@ pub const RUSTUDIO_PERF_PAGE: usize = PAGES.len() + 1;
 pub const RUSTUDIO_CONTROLS_PAGE: usize = PAGES.len() + 2;
 pub const RUSTUDIO_PLUGINS_PAGE: usize = PAGES.len() + 3;
 pub const RUSTUDIO_GENERAL_PAGE: usize = PAGES.len() + 4;
+/// C: the in-app console, memory breakdown and timings (src/dev_log_panel.rs).
+pub const RUSTUDIO_DEVLOG_PAGE: usize = PAGES.len() + 5;
 
 /// Backwards-compatible alias for the first Rustudio settings page.
 pub const RUSTUDIO_PAGE: usize = RUSTUDIO_THEMES_PAGE;
@@ -155,6 +157,7 @@ const RUSTUDIO_SUBPAGES: &[RustudioSubPage] = &[
     RustudioSubPage { index: RUSTUDIO_CONTROLS_PAGE, label: "Controls & Input", icon: "device-gamepad-2" },
     RustudioSubPage { index: RUSTUDIO_PLUGINS_PAGE, label: "Plugins & Tools", icon: "puzzle" },
     RustudioSubPage { index: RUSTUDIO_GENERAL_PAGE, label: "General & Sync", icon: "settings" },
+    RustudioSubPage { index: RUSTUDIO_DEVLOG_PAGE, label: "Dev Log", icon: "terminal-2" },
 ];
 
 fn rustudio_subpage_for_opt(o: &rustudio_core::rustudio_settings::Opt) -> usize {
@@ -762,6 +765,8 @@ pub struct Dialog {
     pub reveal: Option<usize>,
     /// Show Roblox-only Luau `settings()` rows that don't affect rustudio directly.
     pub show_inactive: bool,
+    /// The Dev Log page's own state (console filters, active tab).
+    dev_log: crate::dev_log_panel::DevLogPanel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -796,6 +801,8 @@ impl Dialog {
             self.page = i;
         } else if page.eq_ignore_ascii_case("themes") {
             self.page = RUSTUDIO_THEMES_PAGE;
+        } else if page.eq_ignore_ascii_case("devlog") || page.eq_ignore_ascii_case("dev log") {
+            self.page = RUSTUDIO_DEVLOG_PAGE;
         } else if page.eq_ignore_ascii_case("performance") {
             self.page = RUSTUDIO_PERF_PAGE;
         } else if page.eq_ignore_ascii_case("controls") || page.eq_ignore_ascii_case("controls & input") {
@@ -955,6 +962,10 @@ impl Dialog {
         for sp in RUSTUDIO_SUBPAGES {
             let has_match = if sp.index == RUSTUDIO_THEMES_PAGE {
                 self.matches_themes()
+            } else if sp.index == RUSTUDIO_DEVLOG_PAGE {
+                // Always reachable: it is the tool for diagnosing a search
+                // that found nothing, and the page has no settings rows.
+                true
             } else {
                 rustudio_core::rustudio_settings::OPTS
                     .iter()
@@ -1151,6 +1162,9 @@ impl Dialog {
     fn grid(&mut self, ui: &mut egui::Ui) {
         if self.page == RUSTUDIO_THEMES_PAGE {
             return self.themes_page(ui);
+        }
+        if self.page == RUSTUDIO_DEVLOG_PAGE {
+            return self.dev_log.page(ui);
         }
         if self.page >= PAGES.len() {
             return self.rustudio_grid(ui, self.page);

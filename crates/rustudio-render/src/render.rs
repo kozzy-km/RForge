@@ -49,6 +49,34 @@ pub(crate) fn scene_hdr_alpha_format(caps: &crate::gpu_caps::GpuCaps) -> wgpu::T
 }
 /// ...and the post pass writes display values (gamma 2.0) here.
 const DISPLAY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// C: bytes a viewport texture occupies, from the description it was made
+/// with (so no wgpu getter is needed, and the figure is exact rather than a
+/// guess from the resolution). Depth formats are not copyable, so
+/// `block_copy_size` cannot be asked for them; the ones this renderer uses are
+/// listed explicitly. Every mip level and every MSAA sample counts.
+fn texture_bytes(format: wgpu::TextureFormat, size: [u32; 2], samples: u32, mips: u32) -> u64 {
+    let bpp: u64 = match format {
+        wgpu::TextureFormat::R8Unorm | wgpu::TextureFormat::R8Snorm | wgpu::TextureFormat::Stencil8 => 1,
+        wgpu::TextureFormat::Rgba16Float => 8,
+        wgpu::TextureFormat::Rgba32Float => 16,
+        wgpu::TextureFormat::Depth32FloatStencil8 => 5,
+        // Rgba8Unorm/Srgb, Rg11b10Ufloat, R16Float, Depth32Float, Depth24Plus…
+        _ => 4,
+    };
+    let (mut w, mut h) = (u64::from(size[0]), u64::from(size[1]));
+    let samples = u64::from(samples.max(1));
+    let mut total = 0u64;
+    for _ in 0..mips.max(1) {
+        total += w.max(1) * h.max(1) * bpp * samples;
+        if w == 1 && h == 1 {
+            break;
+        }
+        w = (w / 2).max(1);
+        h = (h / 2).max(1);
+    }
+    total
+}
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// EVSM moments of the local light shadow maps (Studio's warps of 5.54 keep
 /// e^(2·5.54) under half float's 65504).
@@ -2412,6 +2440,8 @@ impl SeeThrough {
 struct Target {
     samples: u32,
     size: [u32; 2],
+    /// C: GPU bytes of every texture below, summed as they were made.
+    bytes: u64,
     msaa: wgpu::TextureView,
     /// The MSAA scene in the see-through encoding (SeeThrough), and the bind
     /// groups reading the scene (encode) and it (decode).
@@ -6077,6 +6107,12 @@ impl Renderer {
         true
     }
 
+    /// C: GPU bytes the viewport's render targets hold right now (0 before the
+    /// first frame). Reported in Settings -> Dev Log -> Memory.
+    pub fn target_bytes(&self) -> u64 {
+        self.target.as_ref().map(|t| t.bytes).unwrap_or(0)
+    }
+
     fn ensure_target(&mut self, rs: &egui_wgpu::RenderState, size: [u32; 2], samples: u32) -> bool {
         if self.target.as_ref().is_some_and(|t| t.size == size && t.samples == samples) {
             return self.ensure_pipelines(rs, samples);
@@ -6086,9 +6122,13 @@ impl Renderer {
         }
         let device = &rs.device;
         let viewport = self.pipelines(samples);
+        // C: every texture made here is accounted for, so Settings -> Dev Log
+        // -> Memory can show what the viewport's targets actually cost at the
+        // current scale instead of leaving them inside "unattributed".
+        let target_bytes = std::cell::Cell::new(0u64);
         let tex =
             |label: &str, format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages| {
-                device.create_texture(&wgpu::TextureDescriptor {
+                let made = device.create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
                     size: wgpu::Extent3d {
                         width: size[0],
@@ -6101,7 +6141,9 @@ impl Renderer {
                     format,
                     usage,
                     view_formats: &[],
-                })
+                });
+                target_bytes.set(target_bytes.get() + texture_bytes(format, size, samples, 1));
+                made
             };
         let hdr_format = scene_hdr_format(&self.caps);
         let hdr = tex(
@@ -6158,18 +6200,18 @@ impl Renderer {
             [size[0].div_ceil(2).max(1), size[1].div_ceil(2).max(1)]
         };
         let half_float = |label: &str, format: wgpu::TextureFormat| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d { width: half[0], height: half[1], depth_or_array_layers: 1 },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default())
+            let made = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: half[0], height: half[1], depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            target_bytes.set(target_bytes.get() + texture_bytes(format, half, 1, 1));
+            made.create_view(&Default::default())
         };
         let ssao_depth_view = half_float("ssao depth", depth_format);
         let ssao_views = [
@@ -6224,6 +6266,7 @@ impl Renderer {
         self.target = Some(Target {
             samples,
             size,
+            bytes: target_bytes.get(),
             msaa: msaa_view,
             see: see_view,
             see_encode_bg,
@@ -10460,5 +10503,81 @@ mod shader_tests {
                 e.emit_to_string(&wgsl)
             ));
         }
+    }
+}
+
+/// C: the viewport's byte accounting. The Dev Log's "3D render targets" row is
+/// only useful if it is exact, so the arithmetic is pinned here rather than
+/// left to a reader's mental model of MSAA and depth formats.
+#[cfg(test)]
+mod target_bytes_tests {
+    use super::texture_bytes;
+    use wgpu::TextureFormat as F;
+
+    const MB: u64 = 1024 * 1024;
+
+    #[test]
+    fn a_colour_target_is_four_bytes_a_pixel() {
+        assert_eq!(texture_bytes(F::Rgba8Unorm, [1127, 340], 1, 1), 1127 * 340 * 4);
+    }
+
+    #[test]
+    fn msaa_multiplies_the_bytes_by_the_sample_count() {
+        let one = texture_bytes(F::Rgba8Unorm, [843, 359], 1, 1);
+        let four = texture_bytes(F::Rgba8Unorm, [843, 359], 4, 1);
+        assert_eq!(four, one * 4);
+    }
+
+    #[test]
+    fn the_hdr_formats_cost_what_they_say() {
+        // Rg11b10Ufloat is the Android HDR path: 4 bytes, not 8.
+        assert_eq!(texture_bytes(F::Rg11b10Ufloat, [100, 100], 1, 1), 40_000);
+        assert_eq!(texture_bytes(F::Rgba16Float, [100, 100], 1, 1), 80_000);
+        assert_eq!(texture_bytes(F::Rgba32Float, [100, 100], 1, 1), 160_000);
+    }
+
+    #[test]
+    fn depth_is_four_bytes_and_the_half_targets_are_a_quarter() {
+        let full = texture_bytes(F::Depth32Float, [1000, 500], 1, 1);
+        let half = texture_bytes(F::Depth32Float, [500, 250], 1, 1);
+        assert_eq!(full, 2_000_000);
+        assert_eq!(half, full / 4);
+        assert_eq!(texture_bytes(F::Depth32FloatStencil8, [10, 10], 1, 1), 500);
+    }
+
+    #[test]
+    fn a_mip_chain_adds_a_third_again() {
+        // 1024x1024 with a full chain: 1 + 1/4 + 1/16 + … -> 4/3 of level 0.
+        let base = 1024 * 1024 * 4;
+        let chain = texture_bytes(F::R8Unorm, [1024, 1024], 1, 11);
+        assert_eq!(chain, 1_398_101);
+        assert!(chain > base && chain < base + base / 3 + 4);
+        // A single level is just level 0, whatever the mip argument says.
+        assert_eq!(texture_bytes(F::R8Unorm, [1024, 1024], 1, 1), 1024 * 1024);
+    }
+
+    #[test]
+    fn a_one_by_one_dummy_costs_almost_nothing() {
+        // PowerVR's SSAO dummies, and the 1x1 fallbacks elsewhere.
+        assert_eq!(texture_bytes(F::Rgba16Float, [1, 1], 1, 1), 8);
+        assert_eq!(texture_bytes(F::Rgba8Unorm, [0, 0], 1, 1), 4);
+    }
+
+    #[test]
+    fn the_phone_capture_targets_add_up_to_a_sane_number() {
+        // Capture A: 1127x340 at 50% scale, 4x MSAA colour + depth, plus the
+        // single-sample snapshots and the half-res SSAO chain. The row must
+        // land in the tens of MB, not the hundreds: the +190 MB was the atlas.
+        let size = [1127u32, 340u32];
+        let half = [564, 170];
+        let msaa_colour = texture_bytes(F::Rgba8Unorm, size, 4, 1);
+        let msaa_depth = texture_bytes(F::Depth32Float, size, 4, 1);
+        let see = texture_bytes(F::Rgba8Unorm, size, 1, 1);
+        let depth = texture_bytes(F::Depth32Float, size, 1, 1);
+        let hdr = texture_bytes(F::Rg11b10Ufloat, size, 1, 1);
+        let copies = texture_bytes(F::Rgba8Unorm, size, 1, 1) * 3;
+        let ssao = texture_bytes(F::Rgba16Float, half, 1, 1) * 3;
+        let total = msaa_colour + msaa_depth + see + depth + hdr + copies + ssao;
+        assert!(total > 10 * MB && total < 40 * MB, "{} bytes", total);
     }
 }

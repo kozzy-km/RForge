@@ -19,12 +19,49 @@ pub(crate) struct Panels {
 }
 
 impl Panels {
+    /// C: bytes the retained snapshots hold. The tessellated meshes are the
+    /// bulk of it; galleys are `Arc`-shared with the live UI and are not counted
+    /// here, so this is what the cache itself keeps alive.
+    pub(crate) fn snapshot_bytes(&self) -> u64 {
+        [&self.explorer, &self.properties, &self.output]
+            .iter()
+            .filter_map(|p| p.as_ref())
+            .map(|p| paint_bytes(p.paint.shapes()))
+            .sum()
+    }
+
     /// How many panels have a retained snapshot: a profiler counter (E1).
     pub(crate) fn snapshot_count(&self) -> usize {
         [&self.explorer, &self.properties, &self.output]
             .iter()
             .filter(|p| p.is_some())
             .count()
+    }
+}
+
+/// Bytes a retained snapshot's paint occupies: the `ClippedShape` vector plus
+/// every mesh's vertices and indices. Nested `Vec` shapes are walked.
+fn paint_bytes(shapes: &[egui::epaint::ClippedShape]) -> u64 {
+    let mut total = (shapes.len() * std::mem::size_of::<egui::epaint::ClippedShape>()) as u64;
+    for cs in shapes {
+        shape_bytes(&cs.shape, &mut total);
+    }
+    total
+}
+
+fn shape_bytes(shape: &egui::epaint::Shape, total: &mut u64) {
+    match shape {
+        egui::epaint::Shape::Vec(shapes) => {
+            *total += (shapes.len() * std::mem::size_of::<egui::epaint::Shape>()) as u64;
+            for s in shapes {
+                shape_bytes(s, total);
+            }
+        }
+        egui::epaint::Shape::Mesh(m) => {
+            *total += (m.vertices.len() * std::mem::size_of::<egui::epaint::Vertex>()
+                + m.indices.len() * std::mem::size_of::<u32>()) as u64;
+        }
+        _ => {}
     }
 }
 

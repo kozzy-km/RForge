@@ -1382,6 +1382,21 @@ pub const RES_UP_MAX_GAIN: f32 = 1.25;
 /// and does not resample the 3D image at all: the viewport still renders at its
 /// exact rect size.
 pub const CHROME_HEIGHT_STEP: f32 = 16.0;
+/// C3: how full the glyph atlas must be before the GPU textures for its *next*
+/// doubling are made ahead of time.
+///
+/// `gui_input::cache_check` prewarms two textures for the size the atlas would
+/// grow into. At the starting 8M-texel atlas those are 64 MB + 85 MB = **149 MB
+/// of GPU memory held for a doubling that may never happen**, on top of the
+/// 43 MB mip copy of the current size. On a phone that is the difference
+/// between fitting and being killed by `lmkd`.
+///
+/// Prewarming exists to avoid the driver's first-use clear stalling the
+/// submitting thread. That only matters if the doubling is actually coming, so
+/// it waits until the atlas is this full. Below it, the textures are not made
+/// and any already made are dropped; above it they are made well before the
+/// atlas runs out of rows, so the hitch is still avoided.
+pub const ATLAS_PREWARM_FILL: f32 = 0.55;
 /// I1: frames to ignore after the chrome stops moving. The first calm frame
 /// after an animation snaps the render target to its real size, which is a
 /// one-off reallocation, not the workload.

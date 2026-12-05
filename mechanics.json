@@ -2682,6 +2682,13 @@
    "unit": "points",
    "source": "estimated: each ribbon tab's row has a different natural height, and a one-pixel viewport resize makes ensure_target rebuild every scene texture. Rounding the chrome up collapses near-equal tabs; the render target is never rounded",
    "estimated": true
+  },
+  {
+   "name": "atlas prewarm fill gate",
+   "group": "rendering",
+   "value": 0.55,
+   "unit": "ratio",
+   "source": "RForge C3 (adaptive): the next atlas doubling's textures are only prepared once the atlas is 55% full; below that the speculative pool (149 MB at 8192x1024) is dropped. Prewarm still runs before overflow, so no new growth hitch."
   }
  ]
 }

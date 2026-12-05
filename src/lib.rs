@@ -92,6 +92,7 @@ pub mod mcp;
 pub mod file_sync;
 pub mod layout_store;
 mod panel_cache;
+mod dev_log_panel;
 pub mod panels;
 pub mod part_drag;
 pub mod output_panel;

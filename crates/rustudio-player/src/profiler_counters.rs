@@ -77,6 +77,21 @@ pub fn sample(game: &Game) {
     counter_unit("memory (resident)", Cat::Other, Unit::Bytes, s.rss);
     drop(s);
 
+    // C: the memory breakdown, so a capture taken on a phone shows where the
+    // resident size went without needing the Dev Log open at the time.
+    // `Atlas prewarm pool` is the speculative one: textures made for an atlas
+    // doubling that has not happened (C3 gates them on the atlas filling).
+    use rustudio_core::dev_log as dl;
+    for key in [
+        "Font atlas (CPU)",
+        "Font atlas (GPU)",
+        "Atlas prewarm pool",
+        "3D render targets",
+        "Panel snapshots",
+    ] {
+        counter_unit(key, Cat::Other, Unit::Bytes, dl::bytes(key) as f64);
+    }
+
     counter("asset downloads pending", Cat::Assets, game.assets.pending_count() as f64);
     let (decoding, textures) = game.textures.counts();
     counter("textures decoding", Cat::Assets, decoding as f64);
