@@ -415,9 +415,11 @@ mod tests {
     #[test]
     fn the_text_cap_bites_before_the_count_cap() {
         let _g = reset();
+        // Distinct lines on purpose: identical consecutive ones fold into a
+        // repeat count (the flood guard), which would never reach the cap.
         let big = "x".repeat(4096);
-        for _ in 0..(MAX_TEXT_BYTES / 4096 + 20) {
-            event(Area::General, big.clone());
+        for i in 0..(MAX_TEXT_BYTES / 4096 + 20) {
+            event(Area::General, format!("{i} {big}"));
         }
         assert!(text_bytes() <= MAX_TEXT_BYTES, "{}", text_bytes());
         assert!(entries().len() < MAX_ENTRIES);
