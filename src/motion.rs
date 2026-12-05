@@ -144,6 +144,21 @@ pub fn ui_anim_frame(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(Id::new("rforge_ui_anim_current")).unwrap_or(false))
 }
 
+/// Whether an animation has marked *this* frame already. The chrome panels draw
+/// before the viewport, so on the first frame of a ribbon height chase this is
+/// true while `ui_anim_frame` is still false. OR-ing the two slots is what makes
+/// the target hold start on the first moving frame instead of one frame late —
+/// that late frame was a full render-target rebuild at an intermediate size.
+pub fn ui_anim_marked(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(Id::new("rforge_ui_anim_next")).unwrap_or(false))
+}
+
+/// Either slot: the frame is animating, whether the mark landed before or after
+/// the viewport drew. Order-independent, and inclusive at both ends.
+pub fn ui_anim_now(ctx: &Context) -> bool {
+    ui_anim_frame(ctx) || ui_anim_marked(ctx)
+}
+
 /// End-of-frame swap: this frame's marks become the next frame's signal, and the
 /// marks reset. Call once per frame after every animation driver has run.
 pub fn end_ui_anim_frame(ctx: &Context) {

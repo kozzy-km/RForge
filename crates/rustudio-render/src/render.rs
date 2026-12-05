@@ -50,6 +50,72 @@ pub(crate) fn scene_hdr_alpha_format(caps: &crate::gpu_caps::GpuCaps) -> wgpu::T
 /// ...and the post pass writes display values (gamma 2.0) here.
 const DISPLAY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+/// How many consecutive calm frames must ask for a new size before the
+/// viewport's textures are rebuilt. A chrome animation (the ribbon height
+/// chase, a separator drag, the keyboard sliding in) changes the rect every
+/// frame; rebuilding each time reallocates every scene texture and bind group,
+/// which is the stall that drops the animated header's frame rate. The image
+/// stretches to the moving rect meanwhile and snaps to the real size once.
+const RESIZE_SETTLE_FRAMES: u16 = 3;
+/// A size this far from the held one (by area) is a real layout change — an
+/// orientation flip, a window maximised — not a chase. Rebuild at once rather
+/// than stretch something that would be visibly wrong.
+const RESIZE_MAX_AREA_RATIO: f32 = 2.0;
+
+/// What to render at this frame: the requested size, or the held one.
+///
+/// Pure so the policy is testable without a device. `held` is `None` before the
+/// first frame. `pending` carries (size, samples, consecutive frames) across
+/// calls and is updated in place.
+fn settled_size(
+    held: Option<([u32; 2], u32)>,
+    want: [u32; 2],
+    samples: u32,
+    chrome_animating: bool,
+    pending: &mut Option<([u32; 2], u32, u16)>,
+) -> [u32; 2] {
+    let Some((held_size, held_samples)) = held else {
+        // Nothing to hold yet: the first frame has to build.
+        *pending = None;
+        return want;
+    };
+    if held_size == want && held_samples == samples {
+        *pending = None;
+        return want;
+    }
+    // While the chrome is moving, hold no matter how long it takes: the size is
+    // not settled and every rebuild would be thrown away next frame.
+    if chrome_animating {
+        *pending = None;
+        return held_size;
+    }
+    let area = |s: [u32; 2]| f32::from(s[0]) * f32::from(s[1]);
+    let held_area = area(held_size);
+    let ratio = if held_area > 0.0 { area(want) / held_area } else { 1.0 };
+    // A different sample count is a quality change, not a resize: it needs new
+    // pipelines anyway, so waiting buys nothing.
+    if held_samples != samples || ratio > RESIZE_MAX_AREA_RATIO || ratio < 1.0 / RESIZE_MAX_AREA_RATIO {
+        *pending = None;
+        return want;
+    }
+    match *pending {
+        Some((p, ps, n)) if p == want && ps == samples => {
+            let n = n.saturating_add(1);
+            if n >= RESIZE_SETTLE_FRAMES {
+                *pending = None;
+                want
+            } else {
+                *pending = Some((want, samples, n));
+                held_size
+            }
+        }
+        _ => {
+            *pending = Some((want, samples, 1));
+            held_size
+        }
+    }
+}
+
 /// C: bytes a viewport texture occupies, from the description it was made
 /// with (so no wgpu getter is needed, and the figure is exact rather than a
 /// guess from the resolution). Depth formats are not copyable, so
@@ -3797,6 +3863,11 @@ pub struct Renderer {
     postfx: crate::postfx::PostFx,
     last_postfx: crate::postfx::PostFxParams,
     pub defer_postfx: bool,
+    /// Set by the viewport while the chrome is animating: the rect is moving,
+    /// so the target is held and the image stretches until the motion stops.
+    pub chrome_animating: bool,
+    /// (size, samples, consecutive calm frames) of a resize being waited out.
+    resize_pending: Option<([u32; 2], u32, u16)>,
     shadow: Option<wgpu::RenderPipeline>,
     shadow_cutout: Option<wgpu::RenderPipeline>,
     /// Each sun cascade's static casters, kept between redraws (SunCache).
@@ -4757,6 +4828,8 @@ impl Renderer {
             postfx: crate::postfx::PostFx::new(device, queue, scene_hdr_format(&caps), scene_hdr_alpha_format(&caps), DISPLAY_FORMAT, caps.r16_float_rt),
             last_postfx: crate::postfx::PostFxParams::default(),
             defer_postfx: false,
+            chrome_animating: false,
+            resize_pending: None,
             world_gui: [None, None, None],
             highlight: [None, None, None],
             adorn: [None, None, None],
@@ -6123,6 +6196,13 @@ impl Renderer {
         self.target.as_ref().map(|t| t.bytes).unwrap_or(0)
     }
 
+    /// The size the viewport is actually rendering at, which is not the size
+    /// that was asked for while a resize is being waited out. The HUD and the
+    /// pixel budget read this so they report what was drawn, not what was asked.
+    pub fn target_size(&self) -> [u32; 2] {
+        self.target.as_ref().map(|t| t.size).unwrap_or([0, 0])
+    }
+
     /// GPU bytes the mesh slabs hold. Reported beside the render targets so the
     /// Dev Log's memory breakdown covers what the renderer allocated, rather
     /// than leaving the largest GPU pools inside "unattributed".
@@ -6134,6 +6214,12 @@ impl Renderer {
         if self.target.as_ref().is_some_and(|t| t.size == size && t.samples == samples) {
             return self.ensure_pipelines(rs, samples);
         }
+        // Everything below remakes every scene texture and bind group. Timed and
+        // counted so a Dev Log capture states plainly how many times the target
+        // was rebuilt and what one costs -- the number that says whether the
+        // settle policy is holding, instead of leaving it to inference.
+        let _rebuild = rustudio_core::bench::scope("r_target_rebuild");
+        rustudio_core::bench::add("count: target rebuilds", 1.0, 1);
         if !self.ensure_pipelines(rs, samples) {
             return false;
         }
@@ -6485,6 +6571,10 @@ impl Renderer {
         if !self.caps.sampled_msaa() {
             samples = 1;
         }
+        // Hold the target while the rect is moving, and wait a resize out
+        // before rebuilding: one rebuild per settled layout, not one per frame.
+        let held = self.target.as_ref().map(|t| (t.size, t.samples));
+        let size = settled_size(held, size, samples, self.chrome_animating, &mut self.resize_pending);
         if !self.ensure_target(rs, size, samples) {
             self.defer_postfx = false;
             return None;
@@ -10599,5 +10689,117 @@ mod target_bytes_tests {
         let ssao = texture_bytes(F::Rgba16Float, half, 1, 1) * 3;
         let total = msaa_colour + msaa_depth + see + depth + hdr + copies + ssao;
         assert!(total > 10 * MB && total < 40 * MB, "{} bytes", total);
+    }
+}
+
+/// The resize policy. A chrome animation used to rebuild every scene texture
+/// once per frame; these pin that it now rebuilds once per settled layout.
+#[cfg(test)]
+mod resize_settle_tests {
+    use super::{settled_size, RESIZE_MAX_AREA_RATIO, RESIZE_SETTLE_FRAMES};
+
+    const HELD: [u32; 2] = [1127, 340];
+
+    fn step(
+        held: Option<([u32; 2], u32)>,
+        want: [u32; 2],
+        anim: bool,
+        pending: &mut Option<([u32; 2], u32, u16)>,
+    ) -> [u32; 2] {
+        settled_size(held, want, 1, anim, pending)
+    }
+
+    #[test]
+    fn the_first_frame_builds_at_the_size_asked_for() {
+        let mut p = None;
+        assert_eq!(step(None, HELD, false, &mut p), HELD);
+        assert!(p.is_none());
+    }
+
+    #[test]
+    fn an_unchanged_size_never_waits() {
+        let mut p = None;
+        assert_eq!(step(Some((HELD, 1)), HELD, false, &mut p), HELD);
+        assert!(p.is_none());
+    }
+
+    #[test]
+    fn a_moving_rect_holds_for_as_long_as_it_moves() {
+        let mut p = None;
+        // The ribbon chase: a different height every frame, for 20 frames.
+        for h in 300..320 {
+            let got = step(Some((HELD, 1)), [1127, h], true, &mut p);
+            assert_eq!(got, HELD, "held while animating at h={h}");
+        }
+        assert!(p.is_none(), "nothing to settle while it is still moving");
+    }
+
+    #[test]
+    fn a_calm_resize_rebuilds_once_after_the_settle_window() {
+        let mut p = None;
+        let want = [1127, 300];
+        for i in 1..RESIZE_SETTLE_FRAMES {
+            assert_eq!(step(Some((HELD, 1)), want, false, &mut p), HELD, "frame {i}");
+        }
+        assert_eq!(step(Some((HELD, 1)), want, false, &mut p), want, "the settle frame");
+        assert!(p.is_none());
+    }
+
+    #[test]
+    fn a_size_that_changes_again_restarts_the_window() {
+        let mut p = None;
+        assert_eq!(step(Some((HELD, 1)), [1127, 320], false, &mut p), HELD);
+        assert_eq!(step(Some((HELD, 1)), [1127, 310], false, &mut p), HELD);
+        assert_eq!(step(Some((HELD, 1)), [1127, 310], false, &mut p), HELD);
+        // Only two consecutive frames at 310 so far: still held.
+        assert_eq!(step(Some((HELD, 1)), [1127, 310], false, &mut p), [1127, 310]);
+    }
+
+    #[test]
+    fn a_real_layout_change_is_not_stretched() {
+        let mut p = None;
+        // A window maximised or restored: far outside the area ratio, so
+        // stretching the held image would be visibly wrong. Rebuild at once.
+        let big = [2254, 680];
+        assert_eq!(step(Some((HELD, 1)), big, false, &mut p), big);
+        assert!(p.is_none());
+        let small = [563, 170];
+        assert_eq!(step(Some((HELD, 1)), small, false, &mut p), small);
+        assert!(RESIZE_MAX_AREA_RATIO > 1.0);
+    }
+
+    #[test]
+    fn a_sample_count_change_rebuilds_at_once() {
+        let mut p = None;
+        // MSAA needs new pipelines anyway; waiting buys nothing.
+        assert_eq!(settled_size(Some((HELD, 1)), HELD, 4, false, &mut p), HELD);
+        assert!(p.is_none());
+        let mut p = None;
+        assert_eq!(settled_size(Some((HELD, 4)), [1127, 300], 1, false, &mut p), [1127, 300]);
+    }
+
+    #[test]
+    fn a_full_tab_switch_costs_exactly_one_rebuild() {
+        // The whole sequence: calm, 12 frames of chase, calm again. Count the
+        // frames that would call ensure_target with a different size.
+        let mut p = None;
+        let mut held = HELD;
+        let mut rebuilds = 0;
+        let mut observe = |size: [u32; 2], anim: bool, rebuilds: &mut u32| {
+            let got = step(Some((held, 1)), size, anim, &mut p);
+            if got != held {
+                *rebuilds += 1;
+                held = got;
+            }
+        };
+        observe(HELD, false, &mut rebuilds);
+        for h in [332, 324, 316, 310, 306, 303, 301, 300, 300, 300, 300, 300] {
+            observe([1127, h], true, &mut rebuilds);
+        }
+        for _ in 0..6 {
+            observe([1127, 300], false, &mut rebuilds);
+        }
+        assert_eq!(rebuilds, 1, "one rebuild per settled layout, not one per frame");
+        assert_eq!(held, [1127, 300], "and it ends at the exact size asked for");
     }
 }
