@@ -2,9 +2,10 @@
 //! observed on Windows, mapped to this renderer's passes.
 
 use rustudio_core::mech::{
-    CHROME_SETTLE, COST_RATIO, MIN_STEP_GAP, RES_DOWN_STEP, RES_MAX, RES_MIN, RES_MIN_PX,
-    RES_MIN_WEAK, RES_NO_GPU_MAX_MS, RES_OVER_FRAMES, RES_OVER_MS, RES_SETTLE, RES_STALL_FRAMES,
-    RES_TARGET_MS, RES_UNDER_FRAMES, RES_UNDER_MS, RES_UP_STEP,
+    CHROME_SETTLE, COST_RATIO, MIN_STEP_GAP, RES_DOWN_STEP, RES_FIT_MAX_CUT, RES_FIT_MIN_SAMPLES,
+    RES_FIT_POINTS, RES_FIT_SPREAD, RES_MAX, RES_MIN, RES_MIN_PX, RES_MIN_WEAK, RES_NO_GPU_MAX_MS,
+    RES_OVER_FRAMES, RES_OVER_MS, RES_SETTLE, RES_STALL_FRAMES, RES_TARGET_MS, RES_UNDER_FRAMES,
+    RES_UNDER_MS, RES_UP_STEP,
 };
 
 const MAX_LEVEL: u8 = 21;
@@ -494,6 +495,13 @@ pub struct AdaptiveScale {
     /// Over-target frames with no movement, for `exhausted`.
     stalled_for: u16,
     stalled: bool,
+    /// I6: recent (`px`, GPU span, frame interval) measurements, oldest first.
+    /// Two of them at different pixel counts price a pixel; see [`Self::estimate`].
+    fit: [(u32, f32, f32); RES_FIT_POINTS],
+    fit_len: usize,
+    /// How many down-shifts were solved from measurement instead of taken as a
+    /// fixed step. The on-device check that the fast ramp is actually firing.
+    solves: u32,
 }
 
 impl Default for AdaptiveScale {
@@ -529,6 +537,9 @@ impl AdaptiveScale {
             cpu_ms: 0.0,
             stalled_for: 0,
             stalled: false,
+            fit: [(0, 0.0, 0.0); RES_FIT_POINTS],
+            fit_len: 0,
+            solves: 0,
         }
     }
 
@@ -589,6 +600,12 @@ impl AdaptiveScale {
         self.floor
     }
 
+    /// I6: how many down-shifts were solved from two measurements rather than
+    /// taken as a fixed 8 % step. Zero on a device that never needed to shrink.
+    pub fn solves(&self) -> u32 {
+        self.solves
+    }
+
     /// H2: the device class changed (weak-GPU mode is decided once the adapter
     /// is known, and `RUSTUDIO_LOWEND` can override it). Widening the floor
     /// changes nothing immediately; narrowing it hands pixels back at once.
@@ -612,6 +629,8 @@ impl AdaptiveScale {
             self.budget_px = 0.0;
             self.cost_ref = 0.0;
             self.cost = History::default();
+            self.fit_len = 0;
+            self.solves = 0;
             self.reset_window();
         }
     }
@@ -705,7 +724,15 @@ impl AdaptiveScale {
                 && self.factor > self.floor
                 && self.px >= RES_MIN_PX
             {
-                self.step(self.factor * RES_DOWN_STEP);
+                // I6: with enough real GPU spans, price a pixel from two
+                // measurements and go straight there. Without them the fixed
+                // step is the only thing the evidence supports.
+                let next = if self.gpu_times.count >= RES_FIT_MIN_SAMPLES {
+                    self.estimate(mean)
+                } else {
+                    self.factor * RES_DOWN_STEP
+                };
+                self.step(next);
             }
             // I2's safety valve: over target for a long time without moving
             // means this knob cannot help (no timestamp evidence, already at
@@ -733,6 +760,86 @@ impl AdaptiveScale {
             self.stalled = false;
             self.learn_budget();
         }
+    }
+
+    /// I6: solve for the resolution instead of crawling to it.
+    ///
+    /// Eight 8 % steps take ~20 s on a phone that opens a heavy place at 27 fps,
+    /// and every one of those seconds is spent looking at a viewport that was
+    /// going to shrink anyway. Two measurements at different pixel counts price
+    /// a pixel, and the price answers the question directly.
+    ///
+    /// Two independent affine fits, and the **less aggressive** answer wins:
+    ///
+    /// - the **GPU span**, which a presentation cap (vsync, a 30 Hz panel, a
+    ///   thermal limiter) never clips, with the non-GPU part of the frame
+    ///   measured now and subtracted from the budget;
+    /// - the **frame interval**, which absorbs any overhead that does grow with
+    ///   pixels, but which a cap can flatten into a fake, too-small slope.
+    ///
+    /// Each is wrong in the opposite direction, so taking the larger pixel count
+    /// means neither can cut deeper than the other thinks is needed. That is the
+    /// whole safety argument: the estimate may be optimistic about what the
+    /// device can keep, never pessimistic.
+    ///
+    /// Falls back to the fixed step whenever the evidence cannot support a fit:
+    /// one point only, two points too close together, a flat or negative slope
+    /// (pixels are not what costs), or a solve saying even zero pixels would miss
+    /// the target. The climb back is deliberately *not* solved: giving pixels
+    /// back stays the slow, measured direction it has always been.
+    fn estimate(&mut self, mean: f32) -> f32 {
+        let down = self.factor * RES_DOWN_STEP;
+        let gpu = self.gpu_times.mean();
+        let px = self.px;
+        if self.fit_len == RES_FIT_POINTS {
+            self.fit.copy_within(1.., 0);
+            self.fit_len -= 1;
+        }
+        self.fit[self.fit_len] = (px, gpu, mean);
+        self.fit_len += 1;
+        // The widest separation is the best-conditioned slope.
+        let mut best: Option<(u32, f32, f32)> = None;
+        for &(p0, g0, m0) in &self.fit[..self.fit_len] {
+            let spread = px.abs_diff(p0);
+            if (spread as f32) < RES_FIT_SPREAD * px.max(p0) as f32 {
+                continue;
+            }
+            if best.is_none_or(|(b, _, _)| spread > px.abs_diff(b)) {
+                best = Some((p0, g0, m0));
+            }
+        }
+        let Some((p0, g0, m0)) = best else {
+            return down;
+        };
+        let dpx = px as f32 - p0 as f32;
+        let mut want = 0.0_f32;
+        let per_px = (gpu - g0) / dpx;
+        if per_px > 1e-9 {
+            let fixed = gpu - per_px * px as f32;
+            let overhead = (mean - gpu).max(0.0);
+            let solved = (RES_TARGET_MS - overhead - fixed) / per_px;
+            if solved > 0.0 {
+                want = solved;
+            }
+        }
+        let frame_per_px = (mean - m0) / dpx;
+        if frame_per_px > 1e-9 {
+            let fixed = mean - frame_per_px * px as f32;
+            let solved = (RES_TARGET_MS - fixed) / frame_per_px;
+            if solved > want {
+                want = solved;
+            }
+        }
+        if want <= 0.0 || self.native_px == 0 {
+            return down;
+        }
+        let solved = (want / self.native_px as f32).sqrt();
+        // Never plunge past one halving, and never move less than a normal step.
+        let next = solved.max(self.factor * RES_FIT_MAX_CUT).min(down);
+        if next < down - 1e-6 {
+            self.solves += 1;
+        }
+        next
     }
 
     /// Record the current pixel count as what this device affords, together
@@ -787,6 +894,9 @@ impl AdaptiveScale {
             return false;
         }
         self.cost_ref = now;
+        // I6: the priced pixel belonged to the old scene. Keep the budget (it is
+        // re-learned on every calm frame) but never fit across the change.
+        self.fit_len = 0;
         true
     }
 
@@ -1592,4 +1702,379 @@ mod tests {
         assert!((g.factor() - base).abs() < 1e-6);
     }
 
+    /// I6: the fast ramp. Every scenario here is a *cost curve*, not a constant
+    /// frame time, because pricing a pixel is exactly what the estimate does —
+    /// a synthetic constant cost has a flat slope and cannot exercise it.
+    ///
+    /// The curve is fitted to the two captures of the same app on the same
+    /// Adreno 619 in the heavy grass place: 0.383 Mpx gave GPU 13.65 ms and a
+    /// 16.61 ms frame, and 1.453 Mpx gave the reported "opens at 25-27 fps".
+    mod ramp {
+        use super::*;
+        use crate::quality::HISTORY;
+        use rustudio_core::mech::{
+            RES_DOWN_STEP, RES_FIT_MAX_CUT, RES_MIN, RES_MIN_WEAK, RES_OVER_FRAMES, RES_SETTLE,
+            RES_TARGET_MS, RES_UP_STEP,
+        };
+
+        /// The phone's 3D viewport with every panel docked, at scale 1.0.
+        const NATIVE: u32 = 2146 * 677;
+        /// `gpu(px) = GPU_FIXED + GPU_PER_MPX * Mpx`: a fixed pass cost plus the
+        /// per-pixel cost, which is what makes the place heavy.
+        const GPU_FIXED: f32 = 4.93;
+        const GPU_PER_MPX: f32 = 22.76;
+
+        /// A scene as a cost curve, plus the two things that can lie to a fit:
+        /// a presentation cap and an overhead that grows with pixels.
+        struct Scene {
+            gpu_fixed: f32,
+            gpu_per_mpx: f32,
+            /// Present/compose cost that does *not* scale with the target.
+            overhead: f32,
+            /// Make the overhead proportional to the GPU span instead. This is
+            /// the hostile case for a span-only fit, and the reason the frame
+            /// interval is fitted too.
+            proportional: bool,
+            cpu: f32,
+            /// A hard presentation cap: vsync on a 30 Hz panel, a thermal
+            /// limiter. It clips the frame interval but never the GPU span.
+            cap: Option<f32>,
+            /// Whether the driver gives timestamp queries at all.
+            timestamps: bool,
+        }
+
+        impl Default for Scene {
+            fn default() -> Self {
+                Self {
+                    gpu_fixed: GPU_FIXED,
+                    gpu_per_mpx: GPU_PER_MPX,
+                    overhead: 3.0,
+                    proportional: false,
+                    cpu: 5.73,
+                    cap: None,
+                    timestamps: true,
+                }
+            }
+        }
+
+        impl Scene {
+            fn gpu(&self, px: u32) -> f32 {
+                self.gpu_fixed + self.gpu_per_mpx * (px as f32 / 1e6)
+            }
+
+            fn frame(&self, px: u32) -> f32 {
+                let gpu = self.gpu(px);
+                let overhead = if self.proportional { 0.18 * gpu } else { self.overhead };
+                let ms = (gpu + overhead).max(self.cpu);
+                match self.cap {
+                    Some(cap) => ms.min(cap),
+                    None => ms,
+                }
+            }
+        }
+
+        struct Run {
+            factor: f32,
+            steps: usize,
+            solves: u32,
+            /// Seconds until the viewport first held at least 58 fps.
+            settle_s: Option<f32>,
+        }
+
+        fn px_at(factor: f32) -> u32 {
+            (NATIVE as f32 * factor * factor) as u32
+        }
+
+        /// Drive the governor the way `game_view` does: the pixel count follows
+        /// its own last decision, and time advances by the frame it cost.
+        fn run(scene: &Scene, floor: f32, seconds: f32) -> Run {
+            let mut g = AdaptiveScale::with_floor(true, floor);
+            let mut t = 0.0_f32;
+            let mut steps = 0;
+            let mut settle_s = None;
+            let mut last = g.factor();
+            while t < seconds {
+                let px = px_at(g.factor());
+                let ms = scene.frame(px);
+                g.set_context(NATIVE, 1000.0, scene.cpu);
+                let render = if scene.timestamps { Some(scene.gpu(px)) } else { None };
+                g.observe(ms, render, px, true);
+                t += ms / 1000.0;
+                if (g.factor() - last).abs() > 1e-6 {
+                    steps += 1;
+                    last = g.factor();
+                    if settle_s.is_none() && scene.frame(px_at(g.factor())) <= 1000.0 / 58.0 {
+                        settle_s = Some(t);
+                    }
+                }
+            }
+            Run { factor: g.factor(), steps, solves: g.solves(), settle_s }
+        }
+
+        /// How many fixed 8 % steps it takes to reach `factor`, and the least
+        /// number of frames each one costs. This is the crawl I6 replaces.
+        fn crawl_steps_to(factor: f32) -> usize {
+            let mut n = 0;
+            while RES_DOWN_STEP.powi(n) > factor {
+                n += 1;
+            }
+            n as usize
+        }
+
+        fn crawl_frames_per_step() -> u32 {
+            u32::from(RES_SETTLE) + HISTORY as u32 + u32::from(RES_OVER_FRAMES)
+        }
+
+        #[test]
+        fn the_heavy_place_reaches_sixty_in_two_steps_not_eight() {
+            let scene = Scene::default();
+            // The measured ideal: solve the curve for the target directly.
+            let ideal_px = (RES_TARGET_MS - scene.overhead - GPU_FIXED) / (GPU_PER_MPX / 1e6);
+            let ideal = (ideal_px / NATIVE as f32).sqrt();
+            assert!((ideal - 0.514).abs() < 0.01, "the curve should model the capture: {ideal}");
+            // Reaching it by hand takes eight steps, and each step is ~97 frames.
+            assert_eq!(crawl_steps_to(ideal), 8);
+            assert!(crawl_frames_per_step() >= 90);
+
+            let r = run(&scene, RES_MIN, 120.0);
+            assert!(r.steps <= 3, "the ramp must be solved, not crawled: {} steps", r.steps);
+            assert!(r.solves >= 1, "at least one step must come from measurement");
+            assert!(
+                r.factor >= ideal - 1e-3,
+                "it must not land below the measured ideal: {} < {ideal}",
+                r.factor
+            );
+            let settle = r.settle_s.expect("the heavy place must reach 58 fps");
+            assert!(settle < 10.0, "20 s of sag is the bug: reached 58 fps at {settle} s");
+        }
+
+        #[test]
+        fn a_place_that_already_holds_sixty_is_never_touched() {
+            // A light place: 2 ms of fixed GPU work and 4 ms per megapixel.
+            let scene = Scene { gpu_fixed: 2.0, gpu_per_mpx: 4.0, cpu: 5.0, ..Scene::default() };
+            assert!(scene.frame(NATIVE) < RES_TARGET_MS);
+            let r = run(&scene, RES_MIN, 120.0);
+            assert_eq!(r.factor, RES_MAX, "nothing may be taken from a device that holds 60");
+            assert_eq!(r.steps, 0);
+            assert_eq!(r.solves, 0);
+        }
+
+        #[test]
+        fn a_cpu_bound_place_is_never_answered_with_pixels() {
+            // Luau or physics: 28 ms of CPU, almost no GPU work.
+            let scene = Scene { gpu_fixed: 1.0, gpu_per_mpx: 2.0, cpu: 28.0, ..Scene::default() };
+            let r = run(&scene, RES_MIN, 120.0);
+            assert_eq!(r.factor, RES_MAX, "blurring the viewport cannot fix a CPU-bound frame");
+            assert_eq!(r.solves, 0);
+        }
+
+        #[test]
+        fn a_driver_without_timestamps_behaves_exactly_as_before() {
+            let scene = Scene { timestamps: false, ..Scene::default() };
+            let r = run(&scene, RES_MIN, 120.0);
+            // No GPU evidence means no render-bound proof, so no step at all —
+            // and above all no estimate invented from the frame interval.
+            assert_eq!(r.factor, RES_MAX);
+            assert_eq!(r.steps, 0);
+            assert_eq!(r.solves, 0);
+        }
+
+        #[test]
+        fn a_flat_gpu_cost_never_produces_a_jump() {
+            // Every pixel count costs the same: pixels are not the problem, so
+            // the slope is zero and the fixed step is all that may happen.
+            let scene = Scene { gpu_per_mpx: 0.0, gpu_fixed: 30.0, ..Scene::default() };
+            let r = run(&scene, RES_MIN, 120.0);
+            assert_eq!(r.solves, 0, "a flat slope proves nothing about pixels");
+            assert!(r.steps > 0, "the ordinary backoff must still work");
+            let expected = RES_DOWN_STEP.powi(r.steps as i32).max(RES_MIN);
+            assert!((r.factor - expected).abs() < 1e-4, "{} vs {expected}", r.factor);
+        }
+
+        #[test]
+        fn a_presentation_cap_cannot_fabricate_a_cheaper_pixel() {
+            // A 30 Hz panel clips the frame interval to 33.3 ms while the GPU
+            // span keeps growing. Fitting the clipped interval alone invents a
+            // too-small slope and over-cuts; the span fit is immune.
+            let scene = Scene { cap: Some(1000.0 / 30.0), ..Scene::default() };
+            let capped = run(&scene, RES_MIN, 120.0);
+            let plain = run(&Scene::default(), RES_MIN, 120.0);
+            assert!(
+                capped.factor >= plain.factor - 2e-2,
+                "a cap must not cost extra preview: {} vs {}",
+                capped.factor,
+                plain.factor
+            );
+            let settle = capped.settle_s.expect("it still has to reach 58 fps");
+            assert!(settle < 12.0, "and still faster than the crawl: {settle} s");
+        }
+
+        #[test]
+        fn overhead_that_grows_with_pixels_does_not_over_cut() {
+            // The hostile case for a span-only fit: the non-GPU part of the
+            // frame shrinks with the target, so subtracting today's overhead
+            // from tomorrow's budget asks for too few pixels. The frame fit
+            // absorbs it, and the larger of the two answers wins.
+            let scene = Scene { proportional: true, ..Scene::default() };
+            let r = run(&scene, RES_MIN, 120.0);
+            let plain = run(&Scene::default(), RES_MIN, 120.0);
+            assert!(
+                r.factor >= plain.factor - 1e-3,
+                "proportional overhead must not over-cut: {} vs {}",
+                r.factor,
+                plain.factor
+            );
+            assert!(r.steps <= 3, "and it must still be a solve: {} steps", r.steps);
+        }
+
+        #[test]
+        fn the_first_decision_is_still_a_normal_step() {
+            // One measurement cannot price a pixel. The very first down-shift
+            // must remain the ordinary 8 %, with no solve claimed.
+            let scene = Scene::default();
+            let mut g = AdaptiveScale::new(true);
+            let start = g.factor();
+            for _ in 0..4000 {
+                let px = px_at(g.factor());
+                g.set_context(NATIVE, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+                if (g.factor() - start).abs() > 1e-6 {
+                    break;
+                }
+            }
+            assert!((g.factor() - RES_DOWN_STEP).abs() < 1e-6, "got {}", g.factor());
+            assert_eq!(g.solves(), 0);
+        }
+
+        #[test]
+        fn a_single_estimate_never_cuts_more_than_half_the_scale() {
+            // A brutal place on a weak GPU: the solve wants far less than half,
+            // and the halving guard is what stops it plunging in one decision.
+            let scene = Scene { gpu_fixed: 6.0, gpu_per_mpx: 60.0, ..Scene::default() };
+            let mut g = AdaptiveScale::with_floor(true, RES_MIN_WEAK);
+            let mut steps = 0;
+            let mut last = g.factor();
+            for _ in 0..20_000 {
+                let px = px_at(g.factor());
+                g.set_context(NATIVE, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+                if (g.factor() - last).abs() > 1e-6 {
+                    steps += 1;
+                    if steps == 2 {
+                        break;
+                    }
+                    last = g.factor();
+                }
+            }
+            assert_eq!(steps, 2);
+            let limit = RES_DOWN_STEP * RES_FIT_MAX_CUT;
+            assert!(g.factor() >= limit - 1e-4, "one decision cut too far: {}", g.factor());
+            assert!((g.factor() - limit).abs() < 1e-3, "the guard should be what bound it");
+        }
+
+        #[test]
+        fn the_weak_floor_is_still_the_limit() {
+            let scene = Scene { gpu_fixed: 6.0, gpu_per_mpx: 60.0, ..Scene::default() };
+            let r = run(&scene, RES_MIN_WEAK, 600.0);
+            assert!(r.factor >= RES_MIN_WEAK - 1e-6);
+            assert!((r.factor - RES_MIN_WEAK).abs() < 1e-3, "it should reach the floor");
+            // Same destination as the crawl, in a fraction of the steps.
+            assert!(r.steps < crawl_steps_to(RES_MIN_WEAK));
+            let shallow = run(&scene, RES_MIN, 600.0);
+            assert!(shallow.factor >= RES_MIN - 1e-6, "a capable GPU keeps the shallow floor");
+        }
+
+        #[test]
+        fn the_estimate_never_hands_pixels_back() {
+            // The climb stays the slow, measured direction: exactly one 4 %
+            // step per window, never a solve.
+            let mut g = AdaptiveScale::new(true);
+            g.factor = 0.6;
+            let mut last = g.factor();
+            let mut climbs = 0;
+            for _ in 0..6000 {
+                g.set_context(NATIVE, 1000.0, 5.0);
+                g.observe(8.0, Some(6.0), px_at(g.factor()), true);
+                if (g.factor() - last).abs() > 1e-6 {
+                    let ratio = g.factor() / last;
+                    // At most one 4 % step, and exactly that unless the climb
+                    // ran into the native ceiling.
+                    assert!(ratio > 1.0 && ratio <= RES_UP_STEP + 1e-4, "climb ratio {ratio}");
+                    if g.factor() < RES_MAX - 1e-6 {
+                        assert!((ratio - RES_UP_STEP).abs() < 1e-4, "climb ratio {ratio}");
+                    }
+                    climbs += 1;
+                    last = g.factor();
+                }
+            }
+            assert!(climbs > 0, "headroom must still hand pixels back");
+            assert_eq!(g.solves(), 0, "solving is a shrink-only shortcut");
+        }
+
+        #[test]
+        fn a_scene_change_drops_the_fitted_measurements() {
+            let scene = Scene::default();
+            let mut g = AdaptiveScale::new(true);
+            for _ in 0..4000 {
+                let px = px_at(g.factor());
+                g.set_context(NATIVE, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+                if g.solves() > 0 {
+                    break;
+                }
+            }
+            assert!(g.solves() > 0, "the ramp should have fired");
+            assert!(g.fit_len > 0);
+            // Let it settle inside the dead band first: that is where the cost
+            // reference the drift is measured against gets learned.
+            for _ in 0..400 {
+                let px = px_at(g.factor());
+                g.set_context(NATIVE, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+            }
+            assert!(g.cost_ref > 0.0, "the calm frames must teach the reference");
+            // A 4x heavier scene: the priced pixel belonged to the old one.
+            for _ in 0..400 {
+                g.set_context(NATIVE, 4000.0, scene.cpu);
+                g.observe(scene.frame(px_at(g.factor())), Some(scene.gpu(px_at(g.factor()))), px_at(g.factor()), true);
+            }
+            assert_eq!(g.fit_len, 0, "a fit must never span a scene change");
+        }
+
+        #[test]
+        fn turning_it_off_forgets_the_measurements_and_the_counter() {
+            let scene = Scene::default();
+            let mut g = AdaptiveScale::new(true);
+            for _ in 0..4000 {
+                let px = px_at(g.factor());
+                g.set_context(NATIVE, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+                if g.solves() > 0 {
+                    break;
+                }
+            }
+            assert!(g.solves() > 0);
+            g.set_enabled(false);
+            assert_eq!(g.factor(), RES_MAX);
+            assert_eq!(g.fit_len, 0);
+            assert_eq!(g.solves(), 0);
+            g.set_enabled(true);
+            assert_eq!(g.solves(), 0);
+        }
+
+        #[test]
+        fn the_estimate_is_inert_without_a_viewport_to_price_against() {
+            // No `set_context` means no native size, so there is nothing to
+            // derive a scale from: the fixed step must be what happens.
+            let mut g = AdaptiveScale::new(true);
+            for _ in 0..4000 {
+                g.observe(41.0, Some(38.0), NATIVE, true);
+                if g.factor() < RES_MAX {
+                    break;
+                }
+            }
+            assert!((g.factor() - RES_DOWN_STEP).abs() < 1e-6);
+            assert_eq!(g.solves(), 0);
+        }
+    }
 }

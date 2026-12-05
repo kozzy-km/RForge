@@ -2618,6 +2618,38 @@
    "unit": "multiplier",
    "source": "estimated: the GpuCaps::weak_reason class asks for wider spacing before a minor line is worth its fill",
    "estimated": true
+  },
+  {
+   "name": "adaptive resolution fit points",
+   "group": "performance governor",
+   "value": 4,
+   "unit": "measurements",
+   "source": "estimated: the fit uses two; four leaves room to re-fit after a resize without remembering a long-gone scene",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution fit spread",
+   "group": "performance governor",
+   "value": 0.05,
+   "unit": "fraction",
+   "source": "estimated: two pixel counts closer than 5 % subtract to noise, not to the cost of a pixel",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution max cut per solve",
+   "group": "performance governor",
+   "value": 0.5,
+   "unit": "linear scale",
+   "source": "estimated: one halving per decision, so a bad window cannot plunge the preview; the next window says so again ~2 s later",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution fit minimum GPU samples",
+   "group": "performance governor",
+   "value": 16,
+   "unit": "samples",
+   "source": "estimated: half the 32-frame window. The queries are only armed once there is a decision (wants_gpu), so a full window of spans never exists at the decision point",
+   "estimated": true
   }
  ]
 }

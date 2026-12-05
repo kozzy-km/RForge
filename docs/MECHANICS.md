@@ -409,6 +409,38 @@ person's own resolution again. Values in `mech.rs`, logic in
 | Minimum gap between detail steps | 30 frames (~0.5 s) | estimated: bounds the fast path, which used to be able to fire every 5 frames and reallocate render targets mid-animation |
 | Frames discarded after chrome motion | 30 | estimated: the first calm frame after a ribbon/panel animation snaps the render target back to its real size |
 | Learned pixel budget | measured, not tuned | the pixel count that held the target, learned under the scene on screen; a viewport resize derives the new scale from it at once (`sqrt(budget / native)`), so minimizing the panels costs no visible dip |
+| Measurements kept to price a pixel | 4 | estimated: the fit uses two; four leaves room to re-fit after a resize without remembering a long-gone scene |
+| Minimum separation between two measurements | 5 % of the larger pixel count | estimated: closer than that and the subtraction is frame-to-frame jitter, not the cost of a pixel |
+| Most one solve may cut | 0.5 linear (one halving) | estimated: bounds a bad window; a device that needs less says so again in the next window |
+| GPU spans required before solving | 16 (half the window) | estimated: the queries are only armed once there is a decision (`wants_gpu`), so a full 32-frame window of spans never exists at the decision point |
+
+#### Solving the ramp instead of crawling it (I6)
+
+The fixed 8 % down step is correct but slow: going from 1.0 to the 0.51 a heavy
+place needs is **eight** steps, and each step costs 45 settle + 32 history + 20
+over-target frames. On a phone that opens at 27 fps that is **~21 seconds** of
+watching a viewport that was going to shrink anyway.
+
+Two measurements at different pixel counts price a pixel, so the governor can
+solve for the answer instead of searching for it. It fits **two** independent
+affine models and keeps the **less aggressive** answer:
+
+- the **GPU span** — the work itself, which a presentation cap (vsync, a 30 Hz
+  panel, a thermal limiter) never clips — with the non-GPU part of the frame
+  measured now and subtracted from the budget;
+- the **frame interval**, which absorbs any overhead that *does* grow with
+  pixels, but which a cap can flatten into a fake, too-small slope.
+
+Each is wrong in the opposite direction, so taking the larger pixel count means
+neither can cut deeper than the other thinks is needed. The estimate is allowed
+to be optimistic about what the device can keep, never pessimistic.
+
+It falls back to the fixed step whenever the evidence cannot support a fit: one
+point only, two points closer than 5 %, a flat or negative slope (pixels are not
+what costs), or a solve saying even zero pixels would miss the target. The climb
+back is deliberately **not** solved — giving pixels back stays the slow measured
+direction. Nothing here is scene-specific: it is the same controller in every
+place, and a viewport that already holds the target never enters it at all.
 
 ## Shapes and meshes on parts
 
