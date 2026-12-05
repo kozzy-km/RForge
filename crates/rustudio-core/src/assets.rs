@@ -2505,6 +2505,13 @@ impl TextureCache {
         (self.decoding.len() + self.decoded.len(), self.entries.len())
     }
 
+    /// C: decoded pixel bytes held in RAM before upload (the cache's own
+    /// `LOOSE_PIXELS_BYTES` budget). Reported in Settings -> Dev Log -> Memory;
+    /// this is the loose pool only, not every texture the GPU holds.
+    pub fn loose_bytes(&self) -> usize {
+        self.loose_bytes
+    }
+
     /// An EditableImage's pixels (`rbxtemp://rustudio/editable/img/<n>@<gen>`),
     /// re-uploaded in place when they changed.
     fn editable_image(&mut self, id: &str, upload: &mut TextureUpload) -> Option<LoadedTexture> {

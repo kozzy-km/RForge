@@ -206,6 +206,16 @@ jobs:
             echo "::error::the grid filter matched no tests (module renamed?)"
             exit 1
           fi
+          # C: the Dev Log's "3D render targets" row must be exact, or it sends
+          # someone hunting the wrong pool (the +190 MB was the font atlas).
+          if ! cargo test --locked -p rustudio-render --lib target_bytes_tests 2>&1 | tee /tmp/render-targetbytes.log; then
+            python3 tools/ci/annotate-errors.py /tmp/render-targetbytes.log
+            exit 1
+          fi
+          if grep -qE 'test result: ok\. 0 passed' /tmp/render-targetbytes.log; then
+            echo "::error::the target_bytes filter matched no tests (module renamed?)"
+            exit 1
+          fi
 
       # A3: WireframeHandleAdornment geometry is cached across frames; the cache
       # must not survive a document switch.
@@ -285,6 +295,26 @@ jobs:
           fi
           if grep -qE 'test result: ok\. 0 passed' /tmp/cargo-layoutfx.log; then
             echo "::error::the layout_fx filter matched no tests (module renamed?)"
+            exit 1
+          fi
+          # C1: the exit animation's paint fingerprint. A false "same" would
+          # leave the wrong shapes on screen when a layer fades out.
+          if ! cargo test --locked --lib exit_fx:: 2>&1 | tee /tmp/cargo-exitfx.log; then
+            python3 tools/ci/annotate-errors.py /tmp/cargo-exitfx.log
+            exit 1
+          fi
+          if grep -qE 'test result: ok\. 0 passed' /tmp/cargo-exitfx.log; then
+            echo "::error::the exit_fx filter matched no tests (module renamed?)"
+            exit 1
+          fi
+          # The Dev Log ring: capped, and the memory report must not invent an
+          # attribution it cannot account for.
+          if ! cargo test --locked -p rustudio-core dev_log:: 2>&1 | tee /tmp/cargo-devlog.log; then
+            python3 tools/ci/annotate-errors.py /tmp/cargo-devlog.log
+            exit 1
+          fi
+          if grep -qE 'test result: ok\. 0 passed' /tmp/cargo-devlog.log; then
+            echo "::error::the dev_log filter matched no tests (module renamed?)"
             exit 1
           fi
 

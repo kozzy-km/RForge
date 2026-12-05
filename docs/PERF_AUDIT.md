@@ -965,6 +965,106 @@ desde E1.
 
 ---
 
+## 10. C — los +190 MB no eran los paneles: eran texturas especulativas del atlas
+
+### La medición que faltaba
+
+Las capturas post-I6 del mapa de grass (Adreno 619, Vulkan):
+
+| | sin paneles | Explorer + Properties abiertos |
+|---|---|---|
+| FPS / 1 % low | 59.9 / 52.0 | 71.3 / 54.8 |
+| Frame / CPU | 16.68 / 6.56 ms | 14.02 / 6.55 ms |
+| 3D Scale | 50 % (1127×340) | 53 % (843×359) |
+| **RAM** | **368.7 MB** | **558.7 MB (+190)** |
+
+La hipótesis inicial eran los paneles (snapshots retenidos, caché de Properties,
+`exit_fx` clonando shapes). La aritmética del atlas la descartó:
+
+- `FontsImpl::new` arranca en `max_texture_side.at_most(16384)` × la altura para
+  8 M téxeles ⇒ **8192×1024 o 16384×512 = 8 M téxeles = 32 MB en CPU + 32 MB en
+  GPU desde el primer frame**, en cualquier teléfono.
+- `gui_input::cache_check` llamaba a `prewarm_once` para el tamaño actual **y**
+  para el doble, sin condición. El pool de egui-wgpu retiene las tres claves:
+
+  | clave | tamaño | bytes |
+  |---|---|---|
+  | `mip_copy` actual | 8192×1024 + mips | 42.7 MB |
+  | `font_atlas` doble | 8192×2048 | 64.0 MB |
+  | `mip_copy` doble | 8192×2048 + mips | 85.3 MB |
+  | **total** | | **192.0 MB** |
+
+  Idéntico a 16384 de ancho. **192 MB ≈ los +190 observados.** Un lugar que
+  nunca duplica el atlas (lo normal en un teléfono) los retenía igual, siempre.
+
+### C3 — prewarm adaptativo (aplicado)
+
+`mech::ATLAS_PREWARM_FILL = 0.55`. El prewarm del **siguiente** doble sólo se
+prepara cuando el atlas está ≥ 55 % lleno, sigue siendo cuadrable
+(`h < w`) y cabe bajo `MAX_PREWARM_TEXELS`. El `mip_copy` del tamaño actual se
+sigue preparando siempre. `drop_except` también se dispara en la transición
+(`Gui.prewarm_next`), así que el pool especulativo se **suelta**, no sólo se deja
+de crear.
+
+- Lugar que no duplica: **−149.3 MB** de pool, toda la sesión.
+- Lugar que sí llena el atlas: el prewarm ocurre **antes** del desborde ⇒ no se
+  introduce el tirón que el prewarm existía para evitar.
+- `prewarm::key_bytes/pool_bytes/pool_len` exponen el coste; el HUD/profiler y el
+  Dev Log lo muestran. La transición se registra en el Dev Log (área Memory).
+
+Verificado con `tools/sim_c3.py` (15/15): ambos anchos, atlas vacío, atlas al
+80 %, después de un doble real, y pasado el tope de téxeles.
+
+### C1 — `exit_fx` clonaba el paint cada frame (aplicado)
+
+`exit_fx::tick` clonaba los shapes de cada capa Foreground **todos los frames**
+para poder mostrarla cuando desapareciera. Ahora `Seen` guarda una huella por
+capa: si el paint no cambió, se **reutiliza el `Vec` anterior** (moviéndolo, no
+clonándolo). La huella cubre rect de recorte, geometría, colores, `blur_width`,
+`angle`, `brush`, y la identidad `Arc` de galleys y meshes. Devuelve `None` para
+`Shape::Callback`, `ColorMode::UV` y brushes con textura ⇒ esas capas siguen
+clonando (no se puede probar igualdad).
+
+La captura **quita entrada por entrada** lo que sigue visible (`seen.remove`),
+en vez de vaciar `seen` de golpe: lo que queda es exactamente lo que desapareció,
+que es lo que alimenta el fade. Vaciarlo primero dejaba el diff sin nada que
+comparar y **mataba todas las animaciones de salida en silencio** — por eso el
+diff es una función pura (`closed_shapes`) con tests que fijan ese contrato.
+9 tests nuevos en `exit_fx::tests`: 4 de la huella y 5 del contrato
+captura/diff (capa que sigue, capa que se va, drenaje parcial, capa `handled`,
+y que el `Vec` se mueva y no se clone).
+
+### Dev Log — la medición, en el teléfono (opcional, pedido)
+
+`Settings → Dev Log` (`src/dev_log_panel.rs`, `rustudio_core::dev_log`):
+
+- **Console**: anillo acotado (4000 entradas / 512 KiB), niveles y áreas
+  (`Ui`, `Render`, `Memory`, `Luau`, `Network`, `Assets`, `Input`, `App`),
+  búsqueda, pausa, limpiar. **Tocar una línea la copia**; «Copy visible».
+- **Memory**: RSS y el desglose por sección — atlas CPU/GPU, **pool de prewarm**,
+  targets 3D (bytes exactos por textura, `render::target_bytes`), snapshots de
+  paneles (`panel_cache::snapshot_bytes`), Output log, buffer del Dev Log — con
+  una fila explícita **Unattributed** para el resto del proceso. Nunca se
+  presenta una estimación como medida.
+- **Timings**: `bench::totals()` acumulado por sección, ordenado.
+- **Device**: GPU/driver/backend, `max_texture_dimension_2d`, atlas, plataforma.
+- **Copy full report** y **Share report** (Android, `android::share::share_bytes`).
+
+El feed corre cada 250 ms siempre (no sólo con el profiler), así que el historial
+ya está cuando algo falla. Las mismas filas de memoria van al `.rsprof`
+(`profiler_counters`), para diagnosticar sin abrir el panel.
+
+### C2 — pendiente de medir
+
+`ui_floating_body` (dibujo directo, `mobile_windows.rs:1566`) vs `panel_capture`
++ `panel_replay` (snapshot, `panel_cache.rs:192`/`:166`) para paneles flotantes:
+hay que medir antes de cambiar. **La medición ya está en el teléfono**: las tres
+secciones existen en `bench`, así que `Settings → Dev Log → Timings` las muestra
+en ms acumulados, ordenadas, con «Copy timings»; y `Memory → Panel snapshots`
+(`panel_cache::snapshot_bytes`) da los bytes retenidos, que es el otro dato que
+faltaba. La pestaña Timings nombra el par a comparar. Con esas dos cifras se
+decide si vale la pena dibujar el cuerpo flotante directamente.
+
 ## Orden recomendado
 
 1. ~~**Bug de ventanas flotantes** (§1)~~ — **hecho**, mergeado en el PR #12.
@@ -983,7 +1083,11 @@ desde E1.
    chrome quita la reasignación por cambio de tab.
 9. **A5** — batches de GUI por frame. Requiere partir `Gui::draw` en interacción
    y emisión de geometría (ver §9).
-10. **C1–C2** — UI/egui (ganancia media). Incluye medir los +190 MB de los paneles.
+10. **C1 + C3 + Dev Log** — **hecho** en esta rama (§10): los +190 MB eran
+    texturas especulativas del atlas, no los paneles; el prewarm ahora es
+    adaptativo (−149 MB en un lugar que no duplica el atlas), `exit_fx` deja de
+    clonar el paint cada frame, y `Settings → Dev Log` muestra consola, memoria,
+    tiempos y dispositivo con botones de copiar, en el teléfono. **C2 por medir.**
 11. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
 12. **D1–D2** — Luau (verificación).
 13. **F** — 32-bit: `docs/ANDROID-32BIT.md` §0 dice qué dispositivos quedan

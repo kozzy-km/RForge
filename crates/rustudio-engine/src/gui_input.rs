@@ -790,19 +790,29 @@ impl Gui {
             ppp,
         };
         let was = std::mem::replace(&mut self.cache_with, now);
+        // C3 (docs/PERF_AUDIT.md): the textures for the atlas's *next* doubling
+        // are made ahead of time only once the atlas is actually filling. At the
+        // starting 8M-texel atlas they are 64 MB + 85 MB = 149 MB of GPU memory
+        // held for a doubling that may never come; on a phone that is the
+        // difference between fitting and being ended by lmkd. The mip copy of
+        // the *current* size is still prepared (the world GUI pass takes it),
+        // and the next size is still prepared well before the rows run out, so
+        // the first-use clear it exists to avoid is still avoided.
+        const MAX_PREWARM_TEXELS: usize = 16 * 1024 * 1024;
+        let [width, height] = atlas;
+        let texels = width * height;
+        let want_next = height > 0
+            && height < width
+            && texels <= MAX_PREWARM_TEXELS / 2
+            && fill >= rustudio_core::mech::ATLAS_PREWARM_FILL;
         if let Some(rs) = render_state {
             // Large first-use clears can hold wgpu's submission lock while
             // the driver allocates backing pages, even on the prewarm worker.
-            // Prepare the starting atlas and its first doubling. Larger
-            // allocations are made by the existing upload path if needed.
-            const MAX_PREWARM_TEXELS: usize = 16 * 1024 * 1024;
-            let [width, height] = atlas;
-            let texels = width * height;
             if texels > 0 && texels <= MAX_PREWARM_TEXELS {
                 let key = rustudio_render::world_gui::mip_copy_key(width as u32, height as u32);
                 egui_wgpu::prewarm::prewarm_once(&rs.device, &rs.queue, key);
             }
-            if height > 0 && height < width && texels <= MAX_PREWARM_TEXELS / 2 {
+            if want_next {
                 let (w, h) = (width as u32, height as u32 * 2);
                 let keys = [rustudio_render::world_gui::font_atlas_key(w, h), rustudio_render::world_gui::mip_copy_key(w, h)];
                 for key in keys {
@@ -810,6 +820,11 @@ impl Gui {
                 }
             }
         }
+        // The pool is invisible from the outside: report it so Settings ->
+        // Dev Log -> Memory shows what the speculation is costing.
+        rustudio_core::dev_log::set_bytes("Atlas prewarm pool", egui_wgpu::prewarm::pool_bytes());
+        rustudio_core::dev_log::set_bytes("Font atlas (CPU)", (texels * 4) as u64);
+        rustudio_core::dev_log::set_bytes("Font atlas (GPU)", (texels * 4) as u64);
         // Memos of objects that are gone (now and then).
         self.memo_frames += 1;
         if self.memo_frames % 600 == 0 {
@@ -830,17 +845,44 @@ impl Gui {
             && ppp == was.ppp;
         if grew {
             rustudio_core::bench::add("gui_atlas_grow", 0.0, 1);
+            rustudio_core::dev_log::event(
+                rustudio_core::dev_log::Area::Memory,
+                format!(
+                    "font atlas grew {}x{} -> {}x{} (fill {:.0}%, CPU+GPU {} each)",
+                    was.atlas[0], was.atlas[1], atlas[0], atlas[1], fill * 100.0,
+                    rustudio_core::dev_log::fmt_bytes((atlas[0] * atlas[1] * 4) as u64),
+                ),
+            );
             if std::env::var_os("RUSTUDIO_ATLAS_TRACE").is_some() {
                 eprintln!("[atlas] grew {:?} -> {:?}: kept GUIs rescaled", was.atlas, atlas);
             }
             self.rescale_font_uvs(was.atlas[1] as f32 / atlas[1] as f32);
         }
-        if atlas != was.atlas {
+        if atlas != was.atlas || want_next != self.prewarm_next {
             // (textures made ahead for sizes the atlas has passed go; the
-            // current size's may still be waiting to be taken this frame)
+            // current size's may still be waiting to be taken this frame.
+            // C3: the next size's go too when the atlas is not filling, so a
+            // place that never doubles does not hold them for the session.)
+            if want_next != self.prewarm_next {
+                rustudio_core::dev_log::event(
+                    rustudio_core::dev_log::Area::Memory,
+                    format!(
+                        "atlas prewarm {} (fill {:.0}%, pool {})",
+                        if want_next { "on: making the next doubling's textures" } else { "off: dropping the speculative textures" },
+                        fill * 100.0,
+                        rustudio_core::dev_log::fmt_bytes(egui_wgpu::prewarm::pool_bytes()),
+                    ),
+                );
+            }
+            self.prewarm_next = want_next;
             let (w, h) = (atlas[0] as u32, atlas[1] as u32);
             use rustudio_render::world_gui::{font_atlas_key, mip_copy_key};
-            egui_wgpu::prewarm::drop_except(&[font_atlas_key(w, h), mip_copy_key(w, h), font_atlas_key(w, h * 2), mip_copy_key(w, h * 2)]);
+            let mut keep = vec![font_atlas_key(w, h), mip_copy_key(w, h)];
+            if want_next {
+                keep.push(font_atlas_key(w, h * 2));
+                keep.push(mip_copy_key(w, h * 2));
+            }
+            egui_wgpu::prewarm::drop_except(&keep);
         }
         // (egui's atlas grew wider, or started over: glyph UVs moved)
         if !grew && (atlas != was.atlas || fill < was.fill || fonts != was.fonts || ppp != was.ppp) {

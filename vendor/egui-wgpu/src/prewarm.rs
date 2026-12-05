@@ -92,6 +92,43 @@ fn prewarm_inner(device: &wgpu::Device, queue: &wgpu::Queue, key: Key, once: boo
     }
 }
 
+/// Bytes of GPU memory a texture for `key` occupies, mip chain included.
+/// rustudio: the Dev Log's memory breakdown reports the pool (C3), because a
+/// speculative allocation is invisible from the outside otherwise.
+pub fn key_bytes(key: &Key) -> u64 {
+    let bpp: u64 = match key.format {
+        wgpu::TextureFormat::R8Unorm | wgpu::TextureFormat::R8Snorm => 1,
+        wgpu::TextureFormat::Rgba16Float => 8,
+        wgpu::TextureFormat::Rgba32Float => 16,
+        _ => 4,
+    };
+    let (mut w, mut h) = (u64::from(key.width), u64::from(key.height));
+    let mut total = 0u64;
+    for _ in 0..key.mip_levels.max(1) {
+        total += w.max(1) * h.max(1) * bpp;
+        if w == 1 && h == 1 {
+            break;
+        }
+        w = (w / 2).max(1);
+        h = (h / 2).max(1);
+    }
+    total
+}
+
+/// GPU bytes the pool holds right now: textures ready to be taken plus textures
+/// still being made. rustudio: reported in Settings -> Dev Log -> Memory.
+pub fn pool_bytes() -> u64 {
+    let p = pool();
+    p.ready.iter().map(|(k, _)| key_bytes(k)).sum::<u64>()
+        + p.making.iter().map(key_bytes).sum::<u64>()
+}
+
+/// How many textures the pool holds (ready + making).
+pub fn pool_len() -> usize {
+    let p = pool();
+    p.ready.len() + p.making.len()
+}
+
 /// A made texture for `key`, if one is ready.
 pub fn take(key: Key) -> Option<wgpu::Texture> {
     let mut p = pool();

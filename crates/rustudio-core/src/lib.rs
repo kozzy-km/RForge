@@ -27,6 +27,7 @@ pub mod sim_clock;
 pub mod heap;
 pub mod load_trace;
 pub mod log;
+pub mod dev_log;
 pub mod studio_content;
 pub mod paths;
 #[cfg(target_os = "android")]

@@ -6869,6 +6869,55 @@ impl RustudioApp {
                     .record_frame(dt * 1000.0, work_ms, ed.game.gpu_sample.take());
             }
         }
+        // C: feed the Dev Log's memory breakdown (Settings -> Dev Log ->
+        // Memory). A few reads behind a 250 ms throttle, always on: the point is
+        // that the history is already there when something has gone wrong, not
+        // that it starts recording after the person notices.
+        {
+            thread_local! { static MEM_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) }; }
+            let due = MEM_AT.with(|c| {
+                let now = Instant::now();
+                match c.get() {
+                    Some(at) if now.duration_since(at).as_millis() < 250 => false,
+                    _ => {
+                        c.set(Some(now));
+                        true
+                    }
+                }
+            });
+            if due {
+                use rustudio_core::dev_log as dl;
+                let atlas = ctx.fonts(|f| f.font_image_size());
+                let atlas_bytes = (atlas[0] * atlas[1] * 4) as u64;
+                dl::set_bytes("Font atlas (CPU)", atlas_bytes);
+                dl::set_bytes("Font atlas (GPU)", atlas_bytes);
+                dl::set_bytes("Atlas prewarm pool", egui_wgpu::prewarm::pool_bytes());
+                dl::set_bytes(
+                    "3D render targets",
+                    ed.game.renderer.as_ref().map(|r| r.target_bytes()).unwrap_or(0),
+                );
+                dl::set_bytes("Panel snapshots", ed.panel_cache.snapshot_bytes());
+                dl::set_bytes("Texture pixels (loose)", ed.game.textures.loose_bytes() as u64);
+                dl::set_bytes(
+                    "Output log",
+                    ed.game.log.iter().map(|l| l.text.len() + l.at.len()).sum::<usize>() as u64,
+                );
+                dl::set_bytes("Dev Log buffer", dl::text_bytes() as u64);
+                dl::set_device("RForge", env!("CARGO_PKG_VERSION"));
+                dl::set_device("Platform", format!("{} {}", std::env::consts::OS, std::env::consts::ARCH));
+                dl::set_device("Build", if cfg!(debug_assertions) { "debug" } else { "release" });
+                if let Some(rs) = ed.game.render_state.as_ref() {
+                    let info = rs.adapter.get_info();
+                    dl::set_device("GPU", format!("{} · {:?}", info.name, info.backend));
+                    dl::set_device("Driver", format!("{} · {}", info.driver, info.driver_info));
+                    dl::set_device(
+                        "Max texture side",
+                        rs.device.limits().max_texture_dimension_2d.to_string(),
+                    );
+                }
+                dl::set_device("Font atlas", format!("{}x{}", atlas[0], atlas[1]));
+            }
+        }
         if rustudio_core::profiler::active() {
             rustudio_player::profiler_counters::sample(&ed.game);
             thread_local! { static TC: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) }; }
