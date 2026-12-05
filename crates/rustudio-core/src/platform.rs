@@ -269,7 +269,10 @@ mod tests {
 
     #[test]
     fn process_stats() {
-        if cfg!(any(target_os = "linux", target_os = "macos")) {
+        // Android included on purpose: gating procfs on linux alone made this
+        // return None on every phone, which zeroed the Dev Log's RSS, the
+        // profiler's counter and Stats.GetTotalMemoryUsageMb().
+        if cfg!(any(target_os = "linux", target_os = "android", target_os = "macos")) {
             let rss = resident_bytes().expect("resident memory");
             assert!(rss > 1 << 20, "{rss}");
         }
@@ -329,7 +332,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod tests {
+mod statm_tests {
     use super::parse_statm_rss;
 
     #[test]
