@@ -114,7 +114,11 @@ mod tests {
         assert!(step > 1.0, "a one-point grid would collapse nothing");
         // A row of small buttons vs a slightly taller one.
         assert_eq!(quantize(61.0), quantize(63.5));
-        assert_eq!(quantize(64.0), quantize(64.0 + step - 1.0));
+        // Rounding is *up*, so the bucket that maps to a grid line is the one
+        // *below* it: (64 - step, 64]. 64 and 79 are deliberately in DIFFERENT
+        // buckets -- that is the case H5 does not fix.
+        assert_eq!(quantize(64.0 - step + 1.0), quantize(64.0));
+        assert_ne!(quantize(64.0), quantize(64.0 + step - 1.0));
         // Rounding is *up*, so the content always fits inside the bar.
         assert!(quantize(65.0) >= 65.0);
         assert!(quantize(65.0) - 65.0 < step);
