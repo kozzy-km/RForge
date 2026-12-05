@@ -84,6 +84,10 @@ pub struct Game {
     /// a large viewport cannot keep up, and hands them back with headroom.
     pub(crate) adaptive_scale: rustudio_render::quality::AdaptiveScale,
     pub(crate) quality_frame_at: Option<(std::time::Instant, bool)>,
+    /// The GPU scene span `draw_world` read this frame. `last_scene_ms()`
+    /// *consumes* the query result, so the viewport hands it on to the
+    /// performance overlay instead of leaving it nothing to show (I3).
+    pub gpu_sample: Option<f32>,
     pub(crate) quality_cpu_ms: f32,
     /// The document's Highlights, kept from its change journal (viewport.rs).
     pub highlight_index: Option<rustudio_core::doc::ClassIndex>,
@@ -225,6 +229,7 @@ impl Game {
             automatic_quality: Default::default(),
             adaptive_scale: Default::default(),
             quality_frame_at: None,
+            gpu_sample: None,
             quality_cpu_ms: 0.0,
             highlight_index: None,
             effects: Default::default(),

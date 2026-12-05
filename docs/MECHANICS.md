@@ -358,6 +358,35 @@ now sit where Place A puts them (Attachment.WorldCFrame was missing).
 | Replication | physics movement is copied without Changed events (as in Roblox); property ops are de-duplicated per frame; removals walk only the removed subtree | Roblox docs (Changed doesn't fire for physics); rest estimated |
 | Self-test perf check | opens og.rbxl (or RUSTUDIO_PERF_PLACE), Play for 10 s after a 3 s warm-up, records average and 1% low; passes at ≥ 60 fps average | person's request |
 
+### Adaptive quality governor (Android: resolution first, detail second)
+
+The 3D viewport buys back frame time with two knobs. **Pixels first**: they are
+continuous, cheap to change and switch nothing off. A detail step reallocates
+shadow tiles and the bloom pyramid, so it only runs once the pixel knob has
+nothing left to give, and detail only climbs back once the viewport is at the
+person's own resolution again. Values in `mech.rs`, logic in
+`crates/rustudio-render/src/quality.rs`, measurements in `docs/PERF_AUDIT.md`.
+
+| Value | Number | Source |
+|---|---|---|
+| Frame target | 16.667 ms (60 fps) | person's request: ~60 fps at any viewport size on every Android device |
+| Over-target band | 17.333 ms (target × 1.04) | estimated: vsync jitter must not be a decision |
+| Headroom band | 13.0 ms (target × 0.78) | estimated; the gap between the two bands changes nothing |
+| Pixel floor, capable GPU | 0.5 linear (4× fewer pixels) | person's discretion per device class; past this the preview suffers more than the frame rate |
+| Pixel floor, weak GPU | 0.35 linear | the PowerVR pixel cap's existing floor, not a new guess; only reached by stepping down while still over target (`GpuCaps::weak_reason`) |
+| Pixel ceiling | 1.0 | the person's own 3D resolution setting; the governor never renders above it |
+| Down / up step | × 0.92 / × 1.04 | estimated: shrink faster than grow, so the climb back cannot oscillate against a dip |
+| Settle after a change | 45 frames | estimated: `ensure_target` reallocates scene textures and bind groups; those frames measure the reallocation |
+| Over-target frames before shrinking | 20 (~0.3 s) | estimated |
+| Headroom frames before growing | 150 (~2.5 s) | estimated: giving pixels back is the risky direction |
+| Minimum pixels worth reclaiming | 200 000 px | estimated |
+| Scene-cost drift ratio | 1.5× | estimated: `drawn_instances` moves every time the camera does, so only a sustained drift throws the evidence window away. It never guesses a scale — the measured loop prices the new scene into the budget |
+| Stall frames before handing over to detail | 150 | estimated: over target that long without moving means this knob cannot help (a driver with no timestamp queries), so detail must be allowed to fall |
+| Longest interval accepted without GPU evidence | 100 ms | the idle Edit viewport repaints every 300 ms (`src/app.rs`): a slept interval is not a 3 fps viewport |
+| Minimum gap between detail steps | 30 frames (~0.5 s) | estimated: bounds the fast path, which used to be able to fire every 5 frames and reallocate render targets mid-animation |
+| Frames discarded after chrome motion | 30 | estimated: the first calm frame after a ribbon/panel animation snaps the render target back to its real size |
+| Learned pixel budget | measured, not tuned | the pixel count that held the target, learned under the scene on screen; a viewport resize derives the new scale from it at once (`sqrt(budget / native)`), so minimizing the panels costs no visible dip |
+
 ## Shapes and meshes on parts
 
 | Value | Setting | Source |

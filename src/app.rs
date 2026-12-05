@@ -6858,7 +6858,10 @@ impl RustudioApp {
                 ed.game.last_render_target[1],
             );
             if ed.game.play.is_some() || dt < 0.25 {
-                ed.perf_overlay.record_frame_auto_gpu(dt * 1000.0, work_ms);
+                // The viewport already consumed this frame's GPU query result
+                // (`last_scene_ms` takes it); use the sample it handed on.
+                ed.perf_overlay
+                    .record_frame(dt * 1000.0, work_ms, ed.game.gpu_sample.take());
             }
         }
         if rustudio_core::profiler::active() {

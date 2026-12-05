@@ -544,14 +544,137 @@ sacarlas es un diff grande sin ganancia de FPS. Quedan para una limpieza aparte.
 
 ---
 
+## 6. I — la regresión de las animaciones (causa raíz y arreglo)
+
+Después del PR #14 volvieron las caídas al animar el header (UI/Avatar/Script) y
+al minimizar Explorer/Properties/Console. **La causa era mía, del PR #14**, y son
+tres cosas independientes.
+
+### Causa 1 — G3 volvió a `Automatic` gatillo fácil, y las animaciones lo alimentaban
+
+Las frames de una animación de chrome son lentas *por la animación*, no por el
+mundo. El gobernador de resolución ya las filtraba (`!ui_only_frame`);
+**`Automatic` no**. Con la tabla de Studio (34 ms) una frame de 35 ms no disparaba
+nada; con la de 60 fps (16,67 ms) sí, y por encima de 33 ms entraba la bajada
+rápida de 5 frames.
+
+Simulación de 6 clics por las pestañas, ráfagas de 8 frames a 35 ms:
+
+| Política | Bajadas de detalle | Nivel final |
+|---|---|---|
+| Studio | 0 | 11 |
+| Smooth60 (PR #14) | **4** | **1** |
+
+Cada bajada cambia el divisor de tiles de sombra y la pirámide de bloom, o sea
+**reasigna targets en medio de la animación**. Ese era el stutter, y además se
+llevaba el detalle al nivel 1 sin que nadie lo pidiera.
+
+**I1** — `Automatic::observe_gated(ms, render, representative)`: una frame que no
+renderizó el mundo no es evidencia, y arma una ventana de asentamiento
+(`CHROME_SETTLE = 30`) porque la primera frame en calma incluye la reasignación
+one-off del target. Con esto, las dos políticas dan **0 bajadas** en el mismo
+escenario.
+
+**I4** — `MIN_STEP_GAP = 30` frames entre pasos. La bajada rápida se evaluaba
+*antes* de la guarda de cooldown, así que podía disparar cada 5 frames. Ahora
+200 frames a 90 ms producen 4 pasos en vez de ~40.
+
+### Causa 2 — los timestamps de GPU estaban prendidos para siempre
+
+`set_scene_wanted(true)` hacía que `gpu_timing::end_frame` resolviera las queries
+con un **segundo `queue.submit`**, mapeara un buffer de readback y llamara
+`device.poll` **en cada frame renderizada**. En el preset Custom eso antes estaba
+apagado: era costo puro agregado por mí.
+
+**I2** — `AdaptiveScale::wants_gpu()`: las queries se arman solo cuando hay una
+decisión que tomar (media de frames por encima del objetivo). Medido en
+simulación: **0 de 1200 frames armadas** en una sesión en calma con animaciones
+periódicas; 86 de 200 cuando de verdad está por encima del objetivo.
+
+Dos precisiones honestas:
+
+- `gpu_timing::on()` también se prende con un preset de calidad activo
+  (`set_automatic`), con el profiler o con `--bench`. El ahorro es completo en
+  **Custom**, que es el preset por defecto y el único donde el gobernador de
+  resolución es la única perilla; con un preset activo el controlador de detalle
+  ya pedía esas timestamps y eso no cambió.
+- El armado se cambia **después** de leer `last_scene_ms()`, no antes: esa
+  función devuelve `None` cuando las queries están apagadas, así que desarmar
+  primero dejaría la muestra de la frame anterior sin consumir y la entregaría
+  vieja al rearmar.
+
+### Causa 3 — el overlay se quedó sin la línea de GPU
+
+`last_scene_ms()` **consume** el resultado de la query. `draw_world` lo leía
+primero, así que `record_frame_auto_gpu` siempre recibía `None`.
+
+**I3** — el viewport guarda la muestra en `Game::gpu_sample` y el overlay la usa.
+Los wrappers `record_frame_auto_gpu` / `push_frame_with_gpu_timing` se eliminaron:
+ya no pueden ver una muestra y dejarlos era API muerta y engañosa.
+
+### Resolución primero, detalle después
+
+Los dos knobs actuaban en paralelo, cada uno con su propia evidencia. Ahora hay
+un orden explícito, y es la razón de ser de `Automatic::gate`:
+
+- **El detalle solo puede bajar** cuando el gobernador de resolución no tiene
+  nada más que dar (`exhausted()`): está en el suelo, apagado, o lleva
+  `RES_STALL_FRAMES = 150` frames por encima del objetivo sin poder moverse.
+- **El detalle solo puede subir** cuando el visor volvió a resolución nativa
+  (`at_native()`). Los píxeles se devuelven antes que los efectos.
+
+Por qué ese orden: los píxeles son continuos, baratos de cambiar y no apagan
+nada; un paso de detalle reasigna targets de sombra y bloom y apaga efectos
+enteros. La válvula de `stalled` cubre al driver sin timestamp queries, donde la
+evidencia de render nunca llega: sin ella, ninguno de los dos knobs se movería.
+
+### I5 — presupuesto de píxeles aprendido (la parte proactiva)
+
+Lo que faltaba para que "más compleja la escena, menos resolución" no tuviera una
+caída visible de ~2 s: el gobernador aprende **cuántos píxeles aguanta este
+dispositivo a 60 fps** (`budget_px`), y lo aprende *bajo la escena que está en
+pantalla*.
+
+- **Al cambiar el viewport** (minimizar paneles, rotar el teléfono) la cantidad de
+  píxeles que el dispositivo aguanta no cambió: cambió lo que el rect pide. La
+  escala nueva se deriva al instante: `sqrt(budget / native)`. En la simulación,
+  minimizar pasa de 1,0 a 0,5284 en **una frame**, no en dos segundos.
+- **Al cambiar mucho la escena** (`cost_shifted`, deriva sostenida de 1,5× sobre
+  `drawn_instances`): se **tira la evidencia vieja**, no se adivina una escala.
+  Un borrador multiplicaba el presupuesto por `costo_viejo / costo_nuevo` y estaba
+  mal dos veces: el bucle medido ya mete el costo nuevo en el presupuesto, así que
+  la estimación corregía doble; y como el presupuesto se re-aprende en cada frame
+  en calma, la referencia perseguía la deriva y el término **nunca disparaba**.
+  Lo que un cambio de complejidad pide de verdad es evidencia fresca.
+- El presupuesto sigue siendo sensible a la complejidad porque se aprende bajo la
+  escena actual: en la simulación, una escena 4× más pesada pasa el presupuesto de
+  1,54 M a 385 k píxeles, y eso es lo que un resize posterior acarrea.
+- `native_px_seen` distingue un resize real de un paso propio. Sin eso, aplicar el
+  presupuesto después de nuestro propio paso **lo deshacía** (el px renderizado
+  cambia, el viewport no). Hay un test que exige descenso monótono.
+- La histéresis de 1,5× evita que la resolución "respire" al orbitar: `drawn_instances`
+  se mueve con la cámara todo el tiempo.
+
+### Verificación
+
+45 tests en `quality::` (12 nuevos). Sin cargo en el sandbox, así que cada
+aserción se validó antes contra una simulación fiel de los dos controladores
+(`target/sim_quality.py`, 64 checks): los 33 tests anteriores siguen pasando, y los
+escenarios nuevos —animaciones, orden de perillas, presupuesto, histéresis,
+válvula de stall, armado de queries— también.
+
+---
+
 ## Orden recomendado
 
 1. ~~**Bug de ventanas flotantes** (§1)~~ — **hecho**, mergeado en el PR #12.
 2. ~~**E1 (medición)**~~ — **hecho**, mergeado en el PR #12 (§3).
 3. ~~**G2 (resolución adaptativa)**~~ — **hecho**, mergeado en el PR #13 (§4).
-4. ~~**H2 + G3 + G4**~~ — **hecho** en esta rama (§5): suelo por dispositivo,
-   perfil a 60 fps, SunRays por tier. Más el APK único de arm64.
-5. **G5** — overdraw de grid/baseplate en visores grandes.
+4. ~~**H2 + G3 + G4**~~ — **hecho**, mergeado en el PR #14 (§5): suelo por
+   dispositivo, perfil a 60 fps, SunRays por tier. Más el APK único de arm64.
+5. ~~**I1–I5**~~ — **hecho** en esta rama (§6): la regresión de las animaciones,
+   resolución primero / detalle después, y el presupuesto de píxeles aprendido.
+6. **G5** — overdraw de grid/baseplate en visores grandes.
 6. **A1–A5** — trabajo por frame en edición (alta ganancia, bajo riesgo).
 7. **C1–C2** — UI/egui (ganancia media).
 8. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).

@@ -2393,10 +2393,6 @@ impl Game {
         // device that holds 60 fps at 0.6 never goes near it.
         self.adaptive_scale
             .set_weak_gpu(rustudio_core::rustudio_settings::weak_gpu());
-        // The governor's evidence that a slow frame is render-bound is the
-        // scene's GPU span. Ask for it explicitly: on the Custom preset there is
-        // no quality profile, so nothing else turns those timestamps on.
-        rustudio_render::gpu_timing::set_scene_wanted(self.adaptive_scale.enabled());
         // The interval between rendered frames, and the scene's own cost within
         // it. Measured unconditionally: the detail profile below only exists for
         // a non-Custom quality preset, but the resolution governor has to work
@@ -2404,6 +2400,18 @@ impl Game {
         // taken). `last_scene_ms` consumes the query result, so it is read once.
         let now = std::time::Instant::now();
         let gpu_ms = rustudio_render::gpu_timing::last_scene_ms();
+        // I3: hand the sample to the overlay rather than swallowing it.
+        self.gpu_sample = gpu_ms;
+        // I2: the scene's GPU span is the governor's evidence that a slow frame
+        // is render-bound, but timestamp queries cost a second queue submit, a
+        // readback and a device poll per frame. Arm them only while there is a
+        // decision to make, so a viewport holding the target — and every chrome
+        // animation frame — pays nothing for them.
+        //
+        // This must come *after* the read above: `last_scene_ms` returns `None`
+        // when the queries are off, so disarming first would strand the sample
+        // the previous frame produced and hand it out stale later.
+        rustudio_render::gpu_timing::set_scene_wanted(self.adaptive_scale.wants_gpu());
         let sample = match self.quality_frame_at.replace((now, playing)) {
             Some((last, was_playing)) if playing == was_playing => {
                 let ms = now.duration_since(last).as_secs_f32() * 1_000.0;
@@ -2415,18 +2423,32 @@ impl Game {
             _ => None,
         };
         if let Some((ms, render_ms)) = sample {
-            if self.quality_profile().is_some() {
-                self.automatic_quality.observe(ms, render_ms);
-            }
             // G2: the frame just measured was drawn at the *previous* target, so
             // that is the pixel count these numbers describe.
             let px = self.last_render_target[0].saturating_mul(self.last_render_target[1]);
-            // `quality_cpu_ms` still holds the previous frame's scene cost, which
-            // is the frame these numbers describe. It is the fallback when the
-            // driver has no timestamp queries: without any render evidence the
-            // governor would read an idle 300 ms gap as a 3 fps viewport.
-            let scene_ms = render_ms.unwrap_or(self.quality_cpu_ms);
-            self.adaptive_scale.observe(ms, Some(scene_ms), px, !ui_only_frame);
+            // I5: what the viewport wants at scale 1.0, and how much geometry the
+            // scene actually drew — the two inputs the pixel budget is carried
+            // and re-derived with. `quality_cpu_ms` is the previous frame's scene
+            // cost, which is the frame these numbers describe.
+            let ppp = ctx.pixels_per_point();
+            let native_px = ((rect.width() * ppp).round().max(1.0) as u32)
+                .saturating_mul((rect.height() * ppp).round().max(1.0) as u32);
+            let scene_cost = self.renderer.as_ref().map_or(0.0, |r| r.stats.drawn_instances as f32);
+            self.adaptive_scale
+                .set_context(native_px, scene_cost, self.quality_cpu_ms);
+            // Resolution first, detail after: detail may only fall once the
+            // governor has nothing left to give, and may only climb back once
+            // the viewport is at native again. Pixels are continuous and cheap
+            // to change; a detail step reallocates shadow and bloom targets.
+            self.automatic_quality
+                .gate(self.adaptive_scale.exhausted(), self.adaptive_scale.at_native());
+            if self.quality_profile().is_some() {
+                // I1: a chrome animation frame measures the animation, not the
+                // world. Feeding those to the controller is what walked the
+                // scene down to level 1 during ribbon animations.
+                self.automatic_quality.observe_gated(ms, render_ms, !ui_only_frame);
+            }
+            self.adaptive_scale.observe(ms, render_ms, px, !ui_only_frame);
         }
         let quality = self.quality_profile();
         // WireframeHandleAdornments (domains/world_misc.rs).

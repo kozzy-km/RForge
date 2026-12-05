@@ -1243,6 +1243,74 @@ impl PhysicalProperties {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Adaptive quality governor (Android): how the 3D viewport buys back frame time.
+// Resolution is the first knob and the last one back; the detail profile only
+// moves when pixels have nothing left to give. Sources and reasoning in
+// docs/MECHANICS.md "Adaptive quality governor" and docs/PERF_AUDIT.md.
+// Used by crates/rustudio-render/src/quality.rs.
+/// The frame rate the resolution governor aims at: 60 fps, the person's target.
+pub const RES_TARGET_MS: f32 = 1000.0 / 60.0;
+/// Above this the 3D target costs too much (a 4 % band over the target).
+pub const RES_OVER_MS: f32 = RES_TARGET_MS * 1.04;
+/// Below this there is real headroom to hand pixels back (22 % under it). The
+/// gap between the two is the dead band: a frame time inside it changes nothing.
+pub const RES_UNDER_MS: f32 = RES_TARGET_MS * 0.78;
+/// Linear-scale floor on a capable GPU. 0.5 is four times fewer pixels; past
+/// that the preview, not the frame rate, is what suffers, so the governor stops
+/// and leaves the rest to the detail profile above.
+pub const RES_MIN: f32 = 0.5;
+/// H2: the floor on a **weak** GPU — the class `GpuCaps::weak_reason` already
+/// identifies (software adapter, OpenGL ES backend, PowerVR, pre-Skylake Intel,
+/// downlevel limits). 0.35 is the same floor the PowerVR pixel cap has always
+/// used, so it is not a new guess.
+///
+/// "As little as possible, but enough": the governor steps down 8 % at a time
+/// and only keeps going while the frame is still over target, so a weak device
+/// that reaches 60 fps at 0.6 never comes near this. The deeper floor is
+/// headroom that is only spent when the shallow one proved insufficient.
+pub const RES_MIN_WEAK: f32 = 0.35;
+pub const RES_MAX: f32 = 1.0;
+/// Multiplicative steps: shrink faster than grow, so a dip is caught quickly
+/// and the climb back cannot oscillate against it.
+pub const RES_DOWN_STEP: f32 = 0.92;
+pub const RES_UP_STEP: f32 = 1.04;
+/// Frames ignored after a change or a resize: `ensure_target` reallocates the
+/// scene textures and bind groups, and those first frames measure the
+/// reallocation, not the workload.
+pub const RES_SETTLE: u16 = 45;
+/// Sustained over-target frames before shrinking (~0.3 s at 60 fps).
+pub const RES_OVER_FRAMES: u16 = 20;
+/// Sustained frames with headroom before growing back (~2.5 s). Deliberately
+/// much longer than the shrink: giving pixels back is the risky direction.
+pub const RES_UNDER_FRAMES: u16 = 150;
+/// Below this many pixels there is nothing worth reclaiming.
+pub const RES_MIN_PX: u32 = 200_000;
+/// I5: how far the scene's own cost has to drift before the evidence gathered
+/// so far is thrown away. A wide ratio on purpose: `drawn_instances` moves every
+/// time the camera does, and reacting to that would make the resolution breathe
+/// while orbiting.
+pub const COST_RATIO: f32 = 1.5;
+/// I2: over-target frames after which, if the factor still has not moved, the
+/// governor admits it cannot help and lets the detail profile take over. This
+/// is the safety valve for a driver with no timestamp queries, where the
+/// render-bound evidence never arrives.
+pub const RES_STALL_FRAMES: u16 = 150;
+/// Without GPU evidence, only intervals that look like a rendering cadence are
+/// samples. An edit viewport that slept 300 ms is not a 3 fps viewport.
+pub const RES_NO_GPU_MAX_MS: f32 = 100.0;
+/// I4: the smallest gap between two detail steps, in frames (~0.5 s at 60 fps).
+/// The normal path is already spaced by `down_delay` / `up_delay` (100 / 150);
+/// this constrains the *fast* path, which used to be able to fire every five
+/// frames because it is checked before the cooldown guard. Each step changes
+/// shadow tile divisors and the bloom pyramid, i.e. it reallocates render
+/// targets, so a burst of them is the stutter, not the cure.
+pub const MIN_STEP_GAP: u16 = 30;
+/// I1: frames to ignore after the chrome stops moving. The first calm frame
+/// after an animation snaps the render target to its real size, which is a
+/// one-off reallocation, not the workload.
+pub const CHROME_SETTLE: u16 = 30;
+
 #[cfg(test)]
 mod tests {
     use super::*;
