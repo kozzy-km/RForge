@@ -10512,7 +10512,9 @@ mod shader_tests {
 #[cfg(test)]
 mod target_bytes_tests {
     use super::texture_bytes;
-    use wgpu::TextureFormat as F;
+    // wgpu comes through egui-wgpu in this crate (one wgpu in the graph), so
+    // the test module has to import it the same way the renderer does.
+    use egui_wgpu::wgpu::TextureFormat as F;
 
     const MB: u64 = 1024 * 1024;
 
