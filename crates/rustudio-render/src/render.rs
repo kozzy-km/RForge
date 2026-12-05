@@ -10549,8 +10549,9 @@ mod target_bytes_tests {
 
     #[test]
     fn a_mip_chain_adds_a_third_again() {
-        // 1024x1024 with a full chain: 1 + 1/4 + 1/16 + … -> 4/3 of level 0.
-        let base = 1024 * 1024 * 4;
+        // 1024x1024 R8 (one byte a pixel) with a full chain:
+        // 1 + 1/4 + 1/16 + … -> 4/3 of level 0.
+        let base = 1024 * 1024;
         let chain = texture_bytes(F::R8Unorm, [1024, 1024], 1, 11);
         assert_eq!(chain, 1_398_101);
         assert!(chain > base && chain < base + base / 3 + 4);
