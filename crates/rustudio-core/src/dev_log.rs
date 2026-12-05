@@ -261,7 +261,9 @@ pub const MEM_KEYS: &[(&str, &str, MemKind)] = &[
     ("Part textures (GPU)", "Uploaded part textures with their mip chains, SurfaceAppearance maps and emissive masks.", MemKind::Gpu),
     ("Material arrays (GPU)", "Studio's material albedo, surface and emission arrays, every layer and mip.", MemKind::Gpu),
     ("Material packs (CPU)", "Material packs' retained colour previews and shader constants in RAM.", MemKind::Cpu),
-    ("Terrain & grass (GPU)", "Terrain and decoration-grass vertex buffers, including the recycled pool.", MemKind::Gpu),
+    ("Terrain (GPU)", "Terrain surface vertex buffers in the chunk map.", MemKind::Gpu),
+    ("Grass (GPU)", "Decoration-grass vertex buffers in the chunk map.", MemKind::Gpu),
+    ("Recycled buffers (GPU)", "Buffers held for reuse on brush edits: allocated, in no map, drawn by nothing.", MemKind::Gpu),
     ("Instances (GPU)", "Per-frame and static instance buffers.", MemKind::Gpu),
     ("Luau heaps", "Play VM heaps (server + client); 0 while not playing.", MemKind::Cpu),
     ("Output log", "The Output panel's retained lines.", MemKind::Cpu),
@@ -591,11 +593,11 @@ mod ledger_tests {
         let _g = reset();
         let (_, rss, before) = mem_rows();
         // 512 MB of device memory on a process whose RSS is far smaller.
-        set_bytes("Terrain & grass (GPU)", 512 * 1024 * 1024);
+        set_bytes("Grass (GPU)", 512 * 1024 * 1024);
         let (_, _, after) = mem_rows();
         assert_eq!(after, before, "device memory is not resident here");
         assert_eq!(rss.saturating_sub(cpu_attributed_bytes()), after);
-        set_bytes("Terrain & grass (GPU)", 0);
+        set_bytes("Grass (GPU)", 0);
     }
 
     #[test]
@@ -613,7 +615,7 @@ mod ledger_tests {
         let _g = reset();
         // The Flat Place capture: 357 MB of grass plus the rest of the GPU
         // pools, against a 290.7 MB RSS.
-        set_bytes("Terrain & grass (GPU)", 357 * 1024 * 1024);
+        set_bytes("Grass (GPU)", 357 * 1024 * 1024);
         set_bytes("Material arrays (GPU)", 53 * 1024 * 1024);
         set_bytes("Font atlas (GPU)", 32 * 1024 * 1024);
         set_bytes("Atlas prewarm pool", 43 * 1024 * 1024);
@@ -622,7 +624,7 @@ mod ledger_tests {
         assert!(gpu_attributed_bytes() > rss, "the GPU total exceeds RSS, legitimately");
         // The remainder is RSS minus the 32 MB CPU atlas only -- not zero.
         assert_eq!(rest, rss.saturating_sub(32 * 1024 * 1024));
-        for k in ["Terrain & grass (GPU)", "Material arrays (GPU)", "Font atlas (GPU)", "Atlas prewarm pool", "Font atlas (CPU)"] {
+        for k in ["Grass (GPU)", "Material arrays (GPU)", "Font atlas (GPU)", "Atlas prewarm pool", "Font atlas (CPU)"] {
             set_bytes(k, 0);
         }
     }
@@ -631,7 +633,7 @@ mod ledger_tests {
     fn every_known_pool_is_tagged_and_the_report_splits_them() {
         let _g = reset();
         let (rows, _, _) = mem_rows();
-        assert_eq!(rows.iter().filter(|r| r.kind == MemKind::Gpu).count(), 8);
+        assert_eq!(rows.iter().filter(|r| r.kind == MemKind::Gpu).count(), 10);
         assert!(rows.iter().any(|r| r.name == "Font atlas (CPU)" && r.kind == MemKind::Cpu));
         assert!(rows.iter().any(|r| r.name == "Font atlas (GPU)" && r.kind == MemKind::Gpu));
         let text = report_text();
