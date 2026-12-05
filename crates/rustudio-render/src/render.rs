@@ -5723,6 +5723,10 @@ impl Renderer {
         verts: &[rustudio_core::terrain::TerrainVertex],
     ) {
         // (the sun's cascades and the lights' shadow maps hold the terrain)
+        // Hoisted: `&mut self.terrain_*` is already outstanding when the
+        // arguments are evaluated, so `self.terrain_pool_budget()` cannot
+        // take `&self` there.
+        let pool_budget = self.terrain_pool_budget();
         if upsert_terrain_chunk(
             device,
             &self.queue,
@@ -5732,7 +5736,7 @@ impl Renderer {
             verts,
             "terrain chunk",
             false,
-            self.terrain_pool_budget(),
+            pool_budget,
         ) {
             self.static_gen += 1;
             self.caster_gen += 1;
@@ -5756,6 +5760,10 @@ impl Renderer {
         key: [i32; 3],
         verts: &[rustudio_core::terrain::TerrainVertex],
     ) {
+        // Hoisted: `&mut self.terrain_*` is already outstanding when the
+        // arguments are evaluated, so `self.terrain_pool_budget()` cannot
+        // take `&self` there.
+        let pool_budget = self.terrain_pool_budget();
         if upsert_terrain_chunk(
             device,
             &self.queue,
@@ -5765,7 +5773,7 @@ impl Renderer {
             verts,
             "terrain grass",
             true,
-            self.terrain_pool_budget(),
+            pool_budget,
         ) {
             self.static_gen += 1;
             self.caster_gen += 1;
