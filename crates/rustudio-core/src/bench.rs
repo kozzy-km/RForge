@@ -12,10 +12,26 @@ use std::time::Instant;
 static SECTIONS_ON: AtomicBool = AtomicBool::new(false);
 /// Reference count of `Bench` instances currently in their measurement window.
 static BENCH_ACTIVE: AtomicUsize = AtomicUsize::new(0);
+/// Settings -> Dev Log asks for section totals while its page is open. Separate
+/// from `SECTIONS_ON` so it never fights a `Bench` window's own accounting, and
+/// off by default: a phone that is not being measured pays nothing for this.
+static SECTIONS_FORCED: AtomicBool = AtomicBool::new(false);
+
+/// Ask for section totals outside a `--bench` window (the Dev Log's Timings
+/// tab). While off, `scope` still costs one relaxed atomic load and returns
+/// without reading the clock, so the instrument is free when nobody is looking.
+pub fn set_sections_forced(on: bool) {
+    SECTIONS_FORCED.store(on, Ordering::Relaxed);
+}
+
+/// Whether something has asked for section totals outside a bench window.
+pub fn sections_forced() -> bool {
+    SECTIONS_FORCED.load(Ordering::Relaxed)
+}
 
 #[inline]
 fn sections_on() -> bool {
-    if SECTIONS_ON.load(Ordering::Relaxed) {
+    if SECTIONS_ON.load(Ordering::Relaxed) || SECTIONS_FORCED.load(Ordering::Relaxed) {
         return true;
     }
     static ENV_ON: OnceLock<bool> = OnceLock::new();
@@ -138,6 +154,13 @@ impl Drop for Scope {
 /// This thread's section totals so far (ms, or M instructions).
 pub fn totals() -> Vec<(&'static str, f64)> {
     SECTIONS.with(|s| s.borrow().iter().map(|e| (e.0, e.1)).collect())
+}
+
+/// The same totals with their call counts: (name, ms, calls). The Dev Log shows
+/// ms/call beside the total, because "slow once" and "cheap, every frame" are
+/// different problems and the total alone cannot tell them apart.
+pub fn totals_with_calls() -> Vec<(&'static str, f64, u64)> {
+    SECTIONS.with(|s| s.borrow().iter().map(|e| (e.0, e.1, e.2)).collect())
 }
 
 // ------------------------------------------------------------ Lua timing
@@ -857,5 +880,35 @@ pub mod perf {
 
     pub fn contacts(doc: u64) -> usize {
         CONTACTS.lock().ok().and_then(|m| m.as_ref().and_then(|m| m.get(&doc).copied())).unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod forced_sections_tests {
+    /// The Dev Log's Timings tab was empty on a phone because `scope` only
+    /// records inside a `--bench` window. This pins the switch that fixes it.
+    /// Only the "+2 while forced" contract is asserted: whether a scope was
+    /// free beforehand depends on whether another test owns a bench window,
+    /// which this test must not assume either way.
+    #[test]
+    fn forcing_sections_makes_a_scope_record() {
+        let name = "dev_log_forced_probe";
+        let count = || {
+            super::totals_with_calls().iter().find(|(n, _, _)| *n == name).map(|e| e.2).unwrap_or(0)
+        };
+        {
+            let _s = super::scope(name);
+        }
+        let before = count();
+        super::set_sections_forced(true);
+        assert!(super::sections_forced());
+        {
+            let _s = super::scope(name);
+        }
+        super::add(name, 1.0, 1);
+        let after = count();
+        super::set_sections_forced(false);
+        assert!(!super::sections_forced());
+        assert_eq!(after, before + 2, "the forced switch must actually record");
     }
 }

@@ -1065,6 +1065,96 @@ en ms acumulados, ordenadas, con «Copy timings»; y `Memory → Panel snapshots
 faltaba. La pestaña Timings nombra el par a comparar. Con esas dos cifras se
 decide si vale la pena dibujar el cuerpo flotante directamente.
 
+## 11. El instrumento estaba roto en Android — y C2 resultó ya estar hecho
+
+### Lo que confirmó el teléfono (Adreno 619, Vulkan, release)
+
+| | predicho | medido |
+|---|---|---|
+| `max_texture_dimension_2d` | 8192 | **8192** |
+| Font atlas | 8192×1024 | **8192×1024** |
+| **Atlas prewarm pool** | 42.7 MB (antes 192.0) | **42.7 MB** |
+| Panel snapshots | ~0 B | **0.0 MB** |
+| 3D render targets | — | 8.3 MB |
+
+**C3 confirmado: −149.3 MB.** Y el usuario confirmó que los tirones al cambiar de
+tab desaparecieron (H5).
+
+### C2 cerrado: ya estaba hecho
+
+```rust
+// src/app.rs
+Tab::Explorer if self.window.is_none() => self.ed.docked_panel(ui, *tab, Editor::explorer_ui),
+Tab::Explorer                            => self.ed.explorer_ui(ui),
+```
+
+`window.is_some()` = ventana flotante ⇒ **dibujo directo**, sin snapshot. El
+capture/replay es sólo para paneles **acoplados**, y `mobile_floating_windows`
+está on por defecto en Android. `Panel snapshots 0.0 MB` lo confirma en el
+dispositivo: el cache ni siquiera está en el camino. La hipótesis de C2 estaba
+mal planteada; no hay nada que cambiar.
+
+### Fallo 1 — Android no es `target_os = "linux"`
+
+`platform::resident_bytes()` y `platform::low_memory()` estaban bajo
+`#[cfg(target_os = "linux")]`. En Android `target_os` es **`"android"`**, así que
+caían al ramal `None` / `false`. El propio crate lo sabe en `load_average`
+(`all(unix, not(target_os = "android"))`). Consecuencias, todas silenciosas:
+
+- Dev Log: **RSS 0.0 MB**, y *Unattributed* 0 por arrastre.
+- `Stats.GetTotalMemoryUsageMb()` → **0 a los scripts Luau**.
+- El contador de RSS del profiler → el `.rsprof` salía con RSS 0.
+- `replicate_streaming.rs` → **la guardia por memoria baja nunca se activaba**.
+
+Arreglo: `any(target_os = "linux", target_os = "android")` en ambos ramales, el
+resto de las plataformas excluido en el fallback, page size con respaldo 4096 si
+`sysconf` responde 0 (Bionic), y el parseo extraído a `parse_statm_rss` con tests.
+Más `platform::set_low_memory_hint` / `low_memory_hint`: Android manda su propia
+señal (`onTrimMemory` / `onLowMemory`, y `MemoryInfo.low`), que es autoritativa
+porque `lmkd` mata bastante antes de que `MemAvailable` parezca escaso. Se
+engancha en `android/memory.rs`, y se refresca una vez por segundo para que la
+presión **también pueda bajar** (`onTrimMemory` sólo informa subidas).
+
+### Fallo 2 — Timings vacío
+
+`bench::scope` sólo acumula dentro de una ventana `--bench` o con
+`RUSTUDIO_BENCH_TOTALS=1`. En una corrida normal del teléfono no se registraba
+nada. Ahora `bench::set_sections_forced` lo pide el Dev Log **mientras su página
+está abierta**, y se apaga solo al cerrarla (el feed de 250 ms corre siempre).
+Cerrado cuesta una carga atómica relajada y ninguna lectura de reloj: el que no
+está midiendo no paga nada. `totals_with_calls` añade el conteo, y la pestaña
+muestra **ms/call** junto al total — «lento una vez» y «barato, cada frame» son
+problemas distintos.
+
+### Fallo 3 — Console vacío
+
+Nada escribía al ring salvo los eventos del atlas, y el atlas no creció ni cambió
+de estado. Ahora hay ganchos en los puntos por los que ya pasa todo:
+
+| qué | dónde |
+|---|---|
+| Abrir place / proyecto (nombre + instancias) | `src/app.rs` |
+| Cambiar de tab de place | `src/app.rs` |
+| Abrir / cerrar panel (docked y flotante) | `src/app.rs`, el único choke point |
+| Play / Stop | `rustudio-player/src/play.rs` |
+| **Todo warning y error del Output** | `Game::push_log` + `append_play_output` |
+| `onTrimMemory` / memoria baja / pasos de RSS | `src/android/memory.rs` |
+| Crecimiento del atlas y prewarm on/off | `gui_input.rs` (§10) |
+
+Info queda fuera: el Output recibe trazas por frame y sepultaría el resto.
+
+**Repeticiones se pliegan.** Un script que falla cada frame llenaba el anillo en
+un segundo y borraba justamente los eventos que lo explican. Ahora una línea
+igual consecutiva incrementa `repeats` y se muestra `(x500)`, sin desalojar nada.
+
+### Fallo 4 — dos filas sin medir, ahora medidas
+
+- **Meshes**: `MeshPool::bytes()` suma los slabs de vértices e índices más las
+  subidas pendientes. Los slabs se asignan enteros (8 + 4 MB en Android), así que
+  es lo que el driver entregó, no lo que los meshes de dentro usan.
+- **Luau heaps**: `Game::lua_heap_bytes()` (server + client). La nota dice que es
+  0 mientras no se está jugando, en vez de dejarlo parecer un fallo.
+
 ## Orden recomendado
 
 1. ~~**Bug de ventanas flotantes** (§1)~~ — **hecho**, mergeado en el PR #12.
@@ -1083,11 +1173,16 @@ decide si vale la pena dibujar el cuerpo flotante directamente.
    chrome quita la reasignación por cambio de tab.
 9. **A5** — batches de GUI por frame. Requiere partir `Gui::draw` en interacción
    y emisión de geometría (ver §9).
-10. **C1 + C3 + Dev Log** — **hecho** en esta rama (§10): los +190 MB eran
+10. **C1 + C3 + Dev Log** — **hecho**, mergeado en el PR #19 (§10): los +190 MB eran
     texturas especulativas del atlas, no los paneles; el prewarm ahora es
     adaptativo (−149 MB en un lugar que no duplica el atlas), `exit_fx` deja de
     clonar el paint cada frame, y `Settings → Dev Log` muestra consola, memoria,
-    tiempos y dispositivo con botones de copiar, en el teléfono. **C2 por medir.**
+    tiempos y dispositivo con botones de copiar, en el teléfono.
+10b. **C2 + el instrumento** — **hecho** en esta rama (§11): C2 resultó ya estar
+    implementado (los paneles flotantes dibujan directo), y el reporte del
+    teléfono destapó que Android no es `target_os = "linux"` (RSS 0, guardia de
+    streaming muerta), que Timings no acumulaba fuera de `--bench`, y que la
+    Console no tenía ganchos. Los cuatro arreglados.
 11. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
 12. **D1–D2** — Luau (verificación).
 13. **F** — 32-bit: `docs/ANDROID-32BIT.md` §0 dice qué dispositivos quedan

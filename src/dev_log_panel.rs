@@ -359,7 +359,17 @@ impl DevLogPanel {
             .size(SMALL)
             .color(t.text_dim),
         );
-        let mut totals = rustudio_core::bench::totals();
+        // Totals only accumulate while this page is open (the switch in
+        // app.rs), so the first look is empty by design and fills as the app
+        // runs. Saying so beats a blank list that looks broken.
+        ui.label(
+            egui::RichText::new(rustudio_core::i18n::t(
+                "Measuring while this page is open. Move around, open panels, switch tabs — the sections fill as they run.",
+            ))
+            .size(SMALL)
+            .color(t.text_dim),
+        );
+        let mut totals = rustudio_core::bench::totals_with_calls();
         totals.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         let w = ui.available_width();
         egui::ScrollArea::vertical()
@@ -367,12 +377,15 @@ impl DevLogPanel {
             .auto_shrink([false, false])
             .max_height(320.0)
             .show(ui, |ui| {
-                for (name, ms) in &totals {
+                for (name, ms, calls) in &totals {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 18.0), Sense::click());
                     if resp.hovered() {
                         ui.painter().rect_filled(r, 3.0, t.hover);
                     }
-                    let line = format!("{name:<34} {ms:>10.1} ms");
+                    // ms/call beside the total: "slow once" and "cheap, every
+                    // frame" are different problems.
+                    let per = if *calls > 0 { ms / *calls as f64 } else { 0.0 };
+                    let line = format!("{name:<30} {ms:>9.1} ms  {per:>7.3}/call  x{calls}");
                     paint_clipped(ui, r.shrink2(Vec2::new(4.0, 0.0)), &line, t.text_dim);
                     if resp.clicked() {
                         ui.ctx().copy_text(line);
@@ -381,7 +394,7 @@ impl DevLogPanel {
                 }
                 if totals.is_empty() {
                     ui.label(
-                        egui::RichText::new(rustudio_core::i18n::t("No sections measured yet."))
+                        egui::RichText::new(rustudio_core::i18n::t("No sections measured yet — interact with the app and they appear."))
                             .size(SMALL)
                             .color(t.text_muted),
                     );
@@ -393,7 +406,10 @@ impl DevLogPanel {
         {
             let text = totals
                 .iter()
-                .map(|(n, ms)| format!("{n:<34} {ms:>10.1} ms"))
+                .map(|(n, ms, calls)| {
+                    let per = if *calls > 0 { ms / *calls as f64 } else { 0.0 };
+                    format!("{n:<30} {ms:>9.1} ms  {per:>7.3}/call  x{calls}")
+                })
                 .collect::<Vec<_>>()
                 .join("\n");
             ui.ctx().copy_text(text);

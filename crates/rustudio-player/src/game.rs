@@ -292,6 +292,17 @@ fn timestamp() -> String {
     format!("{:02}:{:02}:{:02}.{:03}", s / 3600, (s / 60) % 60, s % 60, ms % 1000)
 }
 
+/// Warnings and errors from the Output go to the Dev Log too. Repeats fold
+/// there, so a script erroring every frame cannot evict the rest of the report.
+fn mirror_to_dev_log(level: Level, text: &str, area: rustudio_core::dev_log::Area) {
+    use rustudio_core::dev_log::{self as dl, Level as Dl};
+    match level {
+        Level::Info => {}
+        Level::Warn => dl::push(Dl::Warn, area, text),
+        Level::Error => dl::push(Dl::Error, area, text),
+    }
+}
+
 impl Game {
     pub fn push_log(&mut self, level: Level, text: impl Into<String>) {
         let text = text.into();
@@ -301,6 +312,10 @@ impl Game {
             eprintln!("[{level:?}] {text}");
         }
         tee_log(&text);
+        // The Dev Log mirrors warnings and errors, so a report copied from the
+        // phone carries what went wrong without opening the Output panel. Info
+        // stays out: Output gets per-frame traces and would bury everything.
+        mirror_to_dev_log(level, &text, rustudio_core::dev_log::Area::General);
         self.log.push(LogLine {
             at: timestamp(),
             level,
@@ -311,6 +326,9 @@ impl Game {
 
     pub(crate) fn append_play_output(&mut self, lines: Vec<LogLine>) {
         if !lines.is_empty() {
+            for l in &lines {
+                mirror_to_dev_log(l.level, &l.text, rustudio_core::dev_log::Area::Script);
+            }
             self.log.extend(lines);
             self.trim_output();
         }
