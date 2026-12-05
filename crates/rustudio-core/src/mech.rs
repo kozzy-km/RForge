@@ -1349,6 +1349,39 @@ pub const RES_FIT_MIN_SAMPLES: usize = 16;
 /// shadow tile divisors and the bloom pyramid, i.e. it reallocates render
 /// targets, so a burst of them is the stutter, not the cure.
 pub const MIN_STEP_GAP: u16 = 30;
+/// H2: the frame time an *upward* solve aims at, deliberately below the target.
+///
+/// The dead band's lower edge is `RES_UNDER_MS` (78 % of the target, ~77 fps),
+/// so a viewport that landed anywhere between 60 and 77 fps could never climb:
+/// it had real headroom against the 60 fps target but not enough to satisfy the
+/// old trigger, and it sat there holding pixels back for nothing. The measured
+/// case was 71.3 fps at 53 % scale with 2.65 ms (16 %) of the budget unused.
+///
+/// Aiming at 95 % of the target rather than the target itself leaves ~9 % of
+/// margin below `RES_OVER_MS`, and — the important part — it is *below* where a
+/// downward solve lands (`RES_TARGET_MS`). So a down-solve can never immediately
+/// re-trigger an up-solve: the two directions cannot ping-pong.
+pub const RES_UP_AIM_MS: f32 = RES_TARGET_MS * 0.95;
+/// H2: sustained frames of soft headroom before handing pixels back. Same
+/// evidence requirement as the existing climb: giving pixels back is the risky
+/// direction, so it waits ~2.5 s at 60 fps.
+pub const RES_UP_SOLVE_FRAMES: u16 = 150;
+/// H2: the most one upward estimate may grow the linear scale. Bounds the
+/// overshoot if the measured slope was optimistic; the next window corrects.
+pub const RES_UP_MAX_GAIN: f32 = 1.25;
+/// H5: chrome heights are rounded **up** to this many points before the chase.
+///
+/// Each ribbon tab's row has a different natural height, so switching tabs moved
+/// the 3D viewport's rect, and `ensure_target` rebuilds every scene texture and
+/// bind group for a one-pixel difference. `hold_size` pins the target *during*
+/// the chase, but the first calm frame still snaps and pays that rebuild — once
+/// per tab switch, which is the hitch.
+///
+/// Rounding the **chrome** (never the render target) collapses near-equal tab
+/// heights into one, costs at most `CHROME_HEIGHT_STEP - 1` points of extra bar,
+/// and does not resample the 3D image at all: the viewport still renders at its
+/// exact rect size.
+pub const CHROME_HEIGHT_STEP: f32 = 16.0;
 /// I1: frames to ignore after the chrome stops moving. The first calm frame
 /// after an animation snaps the render target to its real size, which is a
 /// one-off reallocation, not the workload.

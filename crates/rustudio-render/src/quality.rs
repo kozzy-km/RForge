@@ -5,7 +5,7 @@ use rustudio_core::mech::{
     CHROME_SETTLE, COST_RATIO, MIN_STEP_GAP, RES_DOWN_STEP, RES_FIT_MAX_CUT, RES_FIT_MIN_SAMPLES,
     RES_FIT_POINTS, RES_FIT_SPREAD, RES_MAX, RES_MIN, RES_MIN_PX, RES_MIN_WEAK, RES_NO_GPU_MAX_MS,
     RES_OVER_FRAMES, RES_OVER_MS, RES_SETTLE, RES_STALL_FRAMES, RES_TARGET_MS, RES_UNDER_FRAMES,
-    RES_UNDER_MS, RES_UP_STEP,
+    RES_UNDER_MS, RES_UP_AIM_MS, RES_UP_MAX_GAIN, RES_UP_SOLVE_FRAMES, RES_UP_STEP,
 };
 
 const MAX_LEVEL: u8 = 21;
@@ -502,6 +502,11 @@ pub struct AdaptiveScale {
     /// How many down-shifts were solved from measurement instead of taken as a
     /// fixed step. The on-device check that the fast ramp is actually firing.
     solves: u32,
+    /// H2: sustained frames of *soft* headroom — inside the old dead band but
+    /// below the upward aim point. The window that used to be stuck.
+    up_soft: u16,
+    /// H2: how many climbs were solved rather than crawled at 4 %.
+    up_solves: u32,
 }
 
 impl Default for AdaptiveScale {
@@ -540,6 +545,8 @@ impl AdaptiveScale {
             fit: [(0, 0.0, 0.0); RES_FIT_POINTS],
             fit_len: 0,
             solves: 0,
+            up_soft: 0,
+            up_solves: 0,
         }
     }
 
@@ -606,6 +613,13 @@ impl AdaptiveScale {
         self.solves
     }
 
+    /// H2: how many climbs were solved from two measurements instead of crawled
+    /// at 4 %. Non-zero means the viewport recovered resolution it was holding
+    /// back while already above the frame-rate target.
+    pub fn up_solves(&self) -> u32 {
+        self.up_solves
+    }
+
     /// H2: the device class changed (weak-GPU mode is decided once the adapter
     /// is known, and `RUSTUDIO_LOWEND` can override it). Widening the floor
     /// changes nothing immediately; narrowing it hands pixels back at once.
@@ -631,6 +645,7 @@ impl AdaptiveScale {
             self.cost = History::default();
             self.fit_len = 0;
             self.solves = 0;
+            self.up_solves = 0;
             self.reset_window();
         }
     }
@@ -717,6 +732,7 @@ impl AdaptiveScale {
         let render_bound = render_mean > mean * 0.625;
         if mean > RES_OVER_MS {
             self.under = 0;
+            self.up_soft = 0;
             self.over = self.over.saturating_add(1);
             let before = self.factor;
             if render_bound
@@ -745,6 +761,7 @@ impl AdaptiveScale {
             }
         } else if mean < RES_UNDER_MS {
             self.over = 0;
+            self.up_soft = 0;
             self.stalled_for = 0;
             self.stalled = false;
             self.under = self.under.saturating_add(1);
@@ -752,14 +769,98 @@ impl AdaptiveScale {
             if self.under >= RES_UNDER_FRAMES && self.factor < RES_MAX {
                 self.step(self.factor * RES_UP_STEP);
             }
-        } else {
-            // Inside the dead band: this pixel count demonstrably works.
+        } else if mean < RES_UP_AIM_MS && self.factor < RES_MAX {
+            // H2: soft headroom. Above the old climb trigger but still below the
+            // frame-rate target, so there is room to hand pixels back that the
+            // old dead band simply refused to spend. A viewport that landed at
+            // 71 fps used to stay there forever at 53 % scale.
             self.over = 0;
             self.under = 0;
             self.stalled_for = 0;
             self.stalled = false;
             self.learn_budget();
+            self.up_soft = self.up_soft.saturating_add(1);
+            if self.up_soft >= RES_UP_SOLVE_FRAMES {
+                let next = if self.gpu_times.count >= RES_FIT_MIN_SAMPLES {
+                    self.estimate_up(mean)
+                } else {
+                    self.factor * RES_UP_STEP
+                };
+                self.step(next);
+            }
+        } else {
+            // Inside the dead band: this pixel count demonstrably works.
+            self.over = 0;
+            self.under = 0;
+            self.up_soft = 0;
+            self.stalled_for = 0;
+            self.stalled = false;
+            self.learn_budget();
         }
+    }
+
+    /// H2: the mirror of [`Self::estimate`], for handing pixels back.
+    ///
+    /// Same two measured points and the same pair of affine fits, but aiming at
+    /// `RES_UP_AIM_MS` and keeping the **smaller** pixel count of the two
+    /// answers. Downward the rule was "never cut deeper than the other model
+    /// thinks is needed"; upward it is "never grow past what the other model
+    /// thinks is safe". Both directions are conservative about the preview.
+    ///
+    /// The aim point sits below `RES_TARGET_MS`, which is where a downward solve
+    /// lands, so the two directions cannot chase each other.
+    fn estimate_up(&mut self, mean: f32) -> f32 {
+        let up = self.factor * RES_UP_STEP;
+        let gpu = self.gpu_times.mean();
+        let px = self.px;
+        if self.fit_len == RES_FIT_POINTS {
+            self.fit.copy_within(1.., 0);
+            self.fit_len -= 1;
+        }
+        self.fit[self.fit_len] = (px, gpu, mean);
+        self.fit_len += 1;
+        let mut best: Option<(u32, f32, f32)> = None;
+        for &(p0, g0, m0) in &self.fit[..self.fit_len] {
+            let spread = px.abs_diff(p0);
+            if (spread as f32) < RES_FIT_SPREAD * px.max(p0) as f32 {
+                continue;
+            }
+            if best.is_none_or(|(b, _, _)| spread > px.abs_diff(b)) {
+                best = Some((p0, g0, m0));
+            }
+        }
+        let Some((p0, g0, m0)) = best else {
+            return up;
+        };
+        let dpx = px as f32 - p0 as f32;
+        let mut want = 0.0_f32;
+        let per_px = (gpu - g0) / dpx;
+        if per_px > 1e-9 {
+            let fixed = gpu - per_px * px as f32;
+            let overhead = (mean - gpu).max(0.0);
+            let solved = (RES_UP_AIM_MS - overhead - fixed) / per_px;
+            if solved > 0.0 {
+                want = solved;
+            }
+        }
+        let frame_per_px = (mean - m0) / dpx;
+        if frame_per_px > 1e-9 {
+            let fixed = mean - frame_per_px * px as f32;
+            let solved = (RES_UP_AIM_MS - fixed) / frame_per_px;
+            if solved > 0.0 && (want <= 0.0 || solved < want) {
+                want = solved;
+            }
+        }
+        if want <= 0.0 || self.native_px == 0 {
+            return up;
+        }
+        let solved = (want / self.native_px as f32).sqrt();
+        // At least a normal step, at most one bounded gain, never above native.
+        let next = solved.max(up).min(self.factor * RES_UP_MAX_GAIN).min(RES_MAX);
+        if next > up + 1e-6 {
+            self.up_solves += 1;
+        }
+        next
     }
 
     /// I6: solve for the resolution instead of crawling to it.
@@ -913,6 +1014,7 @@ impl AdaptiveScale {
         self.cpu_times = History::default();
         self.over = 0;
         self.under = 0;
+        self.up_soft = 0;
         self.settle = RES_SETTLE;
     }
 }
@@ -1713,8 +1815,8 @@ mod tests {
         use super::*;
         use crate::quality::HISTORY;
         use rustudio_core::mech::{
-            RES_DOWN_STEP, RES_FIT_MAX_CUT, RES_MIN, RES_MIN_WEAK, RES_OVER_FRAMES, RES_SETTLE,
-            RES_TARGET_MS, RES_UP_STEP,
+            RES_DOWN_STEP, RES_FIT_MAX_CUT, RES_MIN, RES_MIN_WEAK, RES_OVER_FRAMES, RES_OVER_MS,
+            RES_SETTLE, RES_TARGET_MS, RES_UNDER_MS, RES_UP_AIM_MS, RES_UP_MAX_GAIN, RES_UP_STEP,
         };
 
         /// The phone's 3D viewport with every panel docked, at scale 1.0.
@@ -1777,38 +1879,58 @@ mod tests {
             factor: f32,
             steps: usize,
             solves: u32,
+            up_solves: u32,
             /// Seconds until the viewport first held at least 58 fps.
             settle_s: Option<f32>,
         }
 
         fn px_at(factor: f32) -> u32 {
-            (NATIVE as f32 * factor * factor) as u32
+            px_in(NATIVE, factor)
+        }
+
+        fn px_in(native: u32, factor: f32) -> u32 {
+            (native as f32 * factor * factor) as u32
         }
 
         /// Drive the governor the way `game_view` does: the pixel count follows
         /// its own last decision, and time advances by the frame it cost.
         fn run(scene: &Scene, floor: f32, seconds: f32) -> Run {
+            run_at(scene, floor, seconds, NATIVE, None)
+        }
+
+        /// Same, but against an explicit viewport size and an optional starting
+        /// scale — H2 is about a viewport that already landed somewhere.
+        fn run_at(scene: &Scene, floor: f32, seconds: f32, native: u32, start: Option<f32>) -> Run {
             let mut g = AdaptiveScale::with_floor(true, floor);
+            if let Some(f) = start {
+                g.factor = f;
+            }
             let mut t = 0.0_f32;
             let mut steps = 0;
             let mut settle_s = None;
             let mut last = g.factor();
             while t < seconds {
-                let px = px_at(g.factor());
+                let px = px_in(native, g.factor());
                 let ms = scene.frame(px);
-                g.set_context(NATIVE, 1000.0, scene.cpu);
+                g.set_context(native, 1000.0, scene.cpu);
                 let render = if scene.timestamps { Some(scene.gpu(px)) } else { None };
                 g.observe(ms, render, px, true);
                 t += ms / 1000.0;
                 if (g.factor() - last).abs() > 1e-6 {
                     steps += 1;
                     last = g.factor();
-                    if settle_s.is_none() && scene.frame(px_at(g.factor())) <= 1000.0 / 58.0 {
+                    if settle_s.is_none() && scene.frame(px_in(native, g.factor())) <= 1000.0 / 58.0 {
                         settle_s = Some(t);
                     }
                 }
             }
-            Run { factor: g.factor(), steps, solves: g.solves(), settle_s }
+            Run {
+                factor: g.factor(),
+                steps,
+                solves: g.solves(),
+                up_solves: g.up_solves(),
+                settle_s,
+            }
         }
 
         /// How many fixed 8 % steps it takes to reach `factor`, and the least
@@ -2060,6 +2182,181 @@ mod tests {
             assert_eq!(g.solves(), 0);
             g.set_enabled(true);
             assert_eq!(g.solves(), 0);
+        }
+
+        // ------------------------------------------- H2: soft headroom
+        //
+        // The dead band's lower edge is 78 % of the target (~77 fps), so a
+        // viewport that landed between 60 and 77 fps could never climb. The
+        // measured case: 71.3 fps at 53 % scale, 2.65 ms of the budget unused.
+
+        /// The user's second capture: Explorer + Properties docked, 843x359 at
+        /// 53 %, frame 14.02 ms. The fixed cost is calibrated so the curve passes
+        /// exactly through that point.
+        const NATIVE_PANELS: u32 = 1591 * 677;
+        const CAPTURE_PX: u32 = 843 * 359;
+
+        fn panels_scene() -> Scene {
+            let fixed = 14.02 - 3.0 - GPU_PER_MPX * (CAPTURE_PX as f32 / 1e6);
+            Scene { gpu_fixed: fixed, cpu: 6.55, ..Scene::default() }
+        }
+
+        #[test]
+        fn soft_headroom_hands_back_the_pixels_it_was_hoarding() {
+            let scene = panels_scene();
+            let start = (CAPTURE_PX as f32 / NATIVE_PANELS as f32).sqrt();
+            // The capture really is in the window the old code refused to spend.
+            let ms = scene.frame(CAPTURE_PX);
+            assert!((ms - 14.02).abs() < 0.02, "the curve must match the capture: {ms}");
+            assert!(ms >= RES_UNDER_MS, "the old climb trigger could never fire here");
+            assert!(ms < RES_UP_AIM_MS, "but there is real room against the target");
+
+            let r = run_at(&scene, RES_MIN, 90.0, NATIVE_PANELS, Some(start));
+            assert!(r.factor > start + 0.02, "it must recover resolution: {} from {start}", r.factor);
+            assert!(r.up_solves >= 1, "at least one climb must come from measurement");
+            let end = px_in(NATIVE_PANELS, r.factor);
+            assert!(end > CAPTURE_PX, "more pixels than the capture");
+            assert!(scene.frame(end) <= RES_TARGET_MS + 1e-3, "and still at least 60 fps");
+            assert!(scene.frame(end) <= RES_OVER_MS, "inside the band, so it stops");
+            assert!(r.factor <= RES_MAX);
+            assert!(r.steps <= 4, "it must settle, not breathe: {} steps", r.steps);
+        }
+
+        #[test]
+        fn the_up_aim_sits_below_where_a_down_solve_lands() {
+            // This ordering is what stops the two directions ping-ponging: a
+            // down-solve lands at RES_TARGET_MS, which is above the up trigger.
+            assert!(RES_UP_AIM_MS < RES_TARGET_MS);
+            assert!(RES_TARGET_MS < RES_OVER_MS);
+            assert!(RES_UNDER_MS < RES_UP_AIM_MS);
+            // And the heavy place, once settled, must not move again.
+            let scene = Scene::default();
+            let mut g = AdaptiveScale::new(true);
+            for _ in 0..2000 {
+                let px = px_at(g.factor());
+                g.set_context(NATIVE, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+            }
+            let settled = g.factor();
+            let ups = g.up_solves();
+            for _ in 0..4000 {
+                let px = px_at(g.factor());
+                g.set_context(NATIVE, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+            }
+            assert!((g.factor() - settled).abs() < 1e-6, "the settled viewport breathed");
+            assert_eq!(g.up_solves(), ups, "no climb may fire at the down-solve's landing point");
+        }
+
+        #[test]
+        fn a_viewport_at_native_never_enters_the_soft_headroom_path() {
+            let scene = Scene { gpu_fixed: 2.0, gpu_per_mpx: 4.0, cpu: 5.0, ..Scene::default() };
+            let r = run(&scene, RES_MIN, 90.0);
+            assert_eq!(r.factor, RES_MAX);
+            assert_eq!(r.steps, 0);
+            assert_eq!(r.up_solves, 0);
+        }
+
+        #[test]
+        fn a_driver_without_timestamps_only_crawls_upward() {
+            let scene = Scene { timestamps: false, ..panels_scene() };
+            let start = (CAPTURE_PX as f32 / NATIVE_PANELS as f32).sqrt();
+            let mut g = AdaptiveScale::with_floor(true, RES_MIN);
+            g.factor = start;
+            let mut last = g.factor();
+            let mut climbs = 0;
+            for _ in 0..20_000 {
+                let px = px_in(NATIVE_PANELS, g.factor());
+                g.set_context(NATIVE_PANELS, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), None, px, true);
+                if (g.factor() - last).abs() > 1e-6 {
+                    let ratio = g.factor() / last;
+                    assert!(ratio <= RES_UP_STEP + 1e-4, "an unsolved climb grew {ratio}");
+                    climbs += 1;
+                    last = g.factor();
+                }
+            }
+            assert_eq!(g.up_solves(), 0, "no GPU evidence means no upward estimate");
+            assert!(climbs > 0, "the ordinary climb must still work");
+        }
+
+        #[test]
+        fn one_measurement_never_solves_upward() {
+            let scene = panels_scene();
+            let start = (CAPTURE_PX as f32 / NATIVE_PANELS as f32).sqrt();
+            let mut g = AdaptiveScale::with_floor(true, RES_MIN);
+            g.factor = start;
+            for _ in 0..20_000 {
+                let px = px_in(NATIVE_PANELS, g.factor());
+                g.set_context(NATIVE_PANELS, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+                if (g.factor() - start).abs() > 1e-6 {
+                    break;
+                }
+            }
+            assert!((g.factor() - start * RES_UP_STEP).abs() < 1e-5, "got {}", g.factor());
+            assert_eq!(g.up_solves(), 0);
+        }
+
+        #[test]
+        fn an_upward_estimate_never_grows_more_than_the_bound() {
+            let scene = panels_scene();
+            let mut g = AdaptiveScale::with_floor(true, RES_MIN_WEAK);
+            g.factor = RES_MIN_WEAK;
+            let mut last = g.factor();
+            for _ in 0..40_000 {
+                let px = px_in(NATIVE_PANELS, g.factor());
+                g.set_context(NATIVE_PANELS, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+                if (g.factor() - last).abs() > 1e-6 {
+                    let ratio = g.factor() / last;
+                    assert!(ratio <= RES_UP_MAX_GAIN + 1e-4, "one climb grew {ratio}");
+                    last = g.factor();
+                }
+            }
+            assert!(g.factor() > RES_MIN_WEAK, "it should have climbed");
+        }
+
+        #[test]
+        fn a_flat_curve_never_solves_upward() {
+            // Every pixel count costs the same, so there is no slope to price.
+            let scene = Scene { gpu_fixed: 11.0, gpu_per_mpx: 0.0, overhead: 3.0, ..Scene::default() };
+            let mut g = AdaptiveScale::with_floor(true, RES_MIN);
+            g.factor = 0.6;
+            let mut last = g.factor();
+            let mut climbs = 0;
+            for _ in 0..20_000 {
+                let px = px_in(NATIVE_PANELS, g.factor());
+                g.set_context(NATIVE_PANELS, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+                if (g.factor() - last).abs() > 1e-6 {
+                    climbs += 1;
+                    last = g.factor();
+                }
+            }
+            assert_eq!(g.up_solves(), 0, "a flat slope proves nothing about pixels");
+            assert!(climbs > 0);
+        }
+
+        #[test]
+        fn turning_it_off_forgets_the_up_counter_too() {
+            let scene = panels_scene();
+            let start = (CAPTURE_PX as f32 / NATIVE_PANELS as f32).sqrt();
+            let mut g = AdaptiveScale::with_floor(true, RES_MIN);
+            g.factor = start;
+            for _ in 0..20_000 {
+                let px = px_in(NATIVE_PANELS, g.factor());
+                g.set_context(NATIVE_PANELS, 1000.0, scene.cpu);
+                g.observe(scene.frame(px), Some(scene.gpu(px)), px, true);
+                if g.up_solves() > 0 {
+                    break;
+                }
+            }
+            assert!(g.up_solves() > 0, "the climb should have fired");
+            g.set_enabled(false);
+            assert_eq!(g.factor(), RES_MAX);
+            assert_eq!(g.up_solves(), 0);
+            assert_eq!(g.up_soft, 0);
         }
 
         #[test]

@@ -853,6 +853,118 @@ cualquier escena. Un visor que ya sostiene el objetivo nunca entra al estimador.
 
 ---
 
+## 9. H — el HUD mentía, la nitidez regalada, y los tirones al cambiar de tab
+
+Tres cosas de las capturas del 5 de diciembre (las dos son RForge ya con I6, en
+dos estados distintos, no un A/B contra rustudio):
+
+| | Paneles minimizados | Explorer + Properties |
+|---|---|---|
+| fps | 59.9 (1 % low 52.0) | **71.3** (1 % low 54.8) |
+| Frame / CPU | 16.68 ms / 6.56 ms | 14.02 ms / 6.55 ms |
+| GPU | 13.66 ms | **N/A (driver unsupported)** |
+| 3D Scale | 50 % (1127×340), el suelo | 53 % (843×359) |
+| RAM | 368.7 MB | **558.7 MB** |
+
+### H1 — "driver unsupported" era falso
+
+El mismo Adreno 619 reportaba 13.66 ms en una captura y "driver unsupported" en
+la otra. **I2 apaga las queries de timestamps cuando el visor va sano** (cuestan
+un segundo `queue.submit`, un readback y un `device.poll` por frame). A 71 fps no
+hay decisión que tomar, así que no se arman, y el HUD leía "no hay muestra" como
+"el driver no soporta". El comentario del módulo ya lo admitía.
+
+Esto explica la intuición de *"es como que si se refrescara a veces… tal vez
+depende la GPU"*: la línea de GPU aparece y desaparece según el gobernador arma o
+desarma, y el promedio del HUD es sobre 120 frames, así que sobrevive ~2 s después
+de desarmar. No era el hardware.
+
+`gpu_timing::SceneTiming` separa los tres hechos —`Unsupported`, `NotRequested`,
+`Pending`— y el HUD imprime `N/A (driver unsupported)`, `N/A (not measured)` o
+`N/A (measuring)`. Nunca inventa un número.
+
+### H2 — la nitidez que el visor no podía recuperar
+
+La banda muerta es 13.0–17.33 ms, o sea **57.7 a 76.9 fps**. El disparo de subida
+era `mean < 13.0 ms`, así que cualquier visor que aterrizara entre 60 y 77 fps
+quedaba **congelado para siempre**: tenía margen real contra el objetivo de
+60 fps pero no el suficiente para el disparo viejo. La captura 2 es exactamente
+ese caso: 71.3 fps, 53 % de escala, **2.65 ms (16 %) del presupuesto sin usar**,
+1.02 ms por encima del disparo.
+
+Una tercera rama cubre esa ventana. Usa los mismos dos puntos medidos y los dos
+ajustes afines de I6, pero apunta al 95 % del objetivo y se queda con el **menor**
+número de píxeles de las dos respuestas (espejo de la regla de bajada). El punto
+de mira queda **por debajo** de donde aterriza una bajada (`RES_TARGET_MS`), así
+que las dos direcciones no pueden perseguirse.
+
+Replay de la captura 2 (`target/sim_h2.py`):
+
+| | Antes | Con H2 |
+|---|---|---|
+| Escala | 53.0 %, quieto para siempre | **62.0 %** |
+| Píxeles | 302 637 | **413 505 (+36.6 %)** |
+| Frame | 14.02 ms (71.3 fps) | 16.54 ms (**60.4 fps**) |
+| Movimientos | 0 | 3 en ~10 s, después se queda quieto |
+
+Sigue siendo general: no mira el contenido, sólo el costo medido.
+
+### H5 — los tirones al cambiar de tab del header
+
+**I6 no era la causa.** Se simuló la secuencia completa de un cambio de tab
+(`target/sim_tabs.py`: el chase de altura marca `ui_anim`, `hold_size` fija el
+target mientras viaja, la primera frame en calma hace el snap) con tres juegos de
+alturas y comparando pre-I6 contra I6: **cero pasos del gobernador en los dos**, y
+el único movimiento es de ≤2 % por `apply_budget` (I5). La hipótesis de que I6 lo
+había amplificado quedó **refutada**.
+
+Lo que sí aparece, igual en las dos versiones: **una reasignación del render
+target por cada cambio de tab**. Cada tab tiene una altura natural distinta (el
+doc de `layout_fx.rs` lo dice explícitamente), así que el rect del visor cambia, y
+`ensure_target` recrea todas las texturas de escena y bind groups **si el tamaño
+difiere aunque sea en un píxel**. `hold_size` evita la reasignación *durante* el
+chase, pero la primera frame en calma la paga igual.
+
+**H5** cuantiza la altura del **chrome** a una grilla de 16 points, redondeando
+para arriba. Dos tabs cuyas filas difieren en pocos points piden la misma altura
+de barra → el visor no se redimensiona → no hay reasignación. Cuesta como máximo
+15 points de barra extra y **no remuestrea la imagen 3D**: el target se sigue
+renderizando al tamaño exacto de su rect.
+
+Es una mitigación, no una eliminación: dos tabs que caigan en grillas distintas
+todavía pagan un snap. Para saber cuánto queda hay que capturar con el profiler
+mientras se cambian de tabs — el scope `ribbon` y `Cat::Ui` ya están instrumentados
+desde E1.
+
+### Lo que no se hizo, y por qué
+
+- **A5** (batches de GUI por frame) sigue pendiente, pero el punto del audit está
+  partly viejo: la teselación ya está memoizada (`self.memo`, `self.cache`,
+  `text_fit`, `surface_view.project_all`). Lo que se repite cada frame es la
+  proyección y el `push` a `world_batches`. Para saltarlo hay que partir
+  `Gui::draw` (~2200 líneas) en *interacción/layout* y *emisión de geometría*,
+  porque hoy también llena `hits` y `vf_live`: saltarla entera rompería el input
+  de las GUIs. Va en su propio PR, con pruebas, no improvisado acá.
+- **Los +190 MB de RAM** al abrir los paneles están sin diagnosticar. Es una
+  observación, no una causa; cae en C (UI) y hay que medirlo antes de tocar nada.
+
+### Verificación
+
+- `quality::tests::ramp`: **8 pruebas nuevas de H2** (más las 13 de I6), con
+  curvas de costo, no tiempos constantes.
+- `perf_overlay::`: 2 pruebas de H1 (las tres etiquetas son distintas, un número
+  real siempre gana, un `NaN` no es un número).
+- `layout_fx::`: 2 pruebas de H5 más la existente actualizada a la grilla.
+- Simuladores: `target/sim_h2.py` **22/22**, `target/sim_regress.py` **68/68**
+  (las aserciones de calidad preexistentes siguen valiendo), y 14/14 de las
+  aserciones nuevas exactas de H2.
+- Paso de CI nuevo: *Perf HUD & chrome height unit tests*, con la guarda de
+  "0 passed" en los dos filtros.
+- Contador nuevo: `3D resolution up-solves`. En el estado de la captura 2 debe
+  leer ≥1; si lee 0, H2 no está disparando.
+
+---
+
 ## Orden recomendado
 
 1. ~~**Bug de ventanas flotantes** (§1)~~ — **hecho**, mergeado en el PR #12.
@@ -866,11 +978,15 @@ cualquier escena. Un visor que ya sostiene el objetivo nunca entra al estimador.
    la cámara, y el trabajo por frame que nadie lee ya no se hace.
 7. ~~**I6 (la rampa)**~~ — **hecho** en esta rama (§8): la escala se resuelve con
    dos mediciones en vez de buscarse en ocho pasos de 8 %.
-8. **A5** — batches de GUI por frame (queda el único punto de A).
-9. **C1–C2** — UI/egui (ganancia media).
-10. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
-11. **D1–D2** — Luau (verificación).
-12. **F** — 32-bit: `docs/ANDROID-32BIT.md` §0 dice qué dispositivos quedan
+8. ~~**H1 + H2 + H5**~~ — **hecho** en esta rama (§9): el HUD deja de mentir, el
+   visor recupera la nitidez que regalaba entre 60 y 77 fps, y la grilla del
+   chrome quita la reasignación por cambio de tab.
+9. **A5** — batches de GUI por frame. Requiere partir `Gui::draw` en interacción
+   y emisión de geometría (ver §9).
+10. **C1–C2** — UI/egui (ganancia media). Incluye medir los +190 MB de los paneles.
+11. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
+12. **D1–D2** — Luau (verificación).
+13. **F** — 32-bit: `docs/ANDROID-32BIT.md` §0 dice qué dispositivos quedan
     afuera (Android Go de 32 bits y hardware pre-2016) y por qué va después.
 
 G va primero porque la medición del usuario muestra que el cuello de botella es

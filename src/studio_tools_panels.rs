@@ -2526,7 +2526,10 @@ impl Editor {
                 ui.end_row();
 
                 ui.label(RichText::new("GPU Scene Time").strong());
-                ui.label(crate::perf_overlay::format_gpu_ms(gpu_ms));
+                ui.label(crate::perf_overlay::format_gpu_ms(
+                    gpu_ms,
+                    rustudio_render::gpu_timing::scene_timing(),
+                ));
                 ui.end_row();
 
                 ui.label(RichText::new("Render Target").strong());

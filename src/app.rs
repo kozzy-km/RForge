@@ -6857,6 +6857,11 @@ impl RustudioApp {
                 ed.game.last_render_target[0],
                 ed.game.last_render_target[1],
             );
+            // H1: tell the HUD *why* there is no GPU sample. I2 disarms the
+            // queries whenever the viewport holds its target, which used to
+            // print as "driver unsupported" on a perfectly capable phone.
+            ed.perf_overlay
+                .set_gpu_timing(rustudio_render::gpu_timing::scene_timing());
             if ed.game.play.is_some() || dt < 0.25 {
                 // The viewport already consumed this frame's GPU query result
                 // (`last_scene_ms` takes it); use the sample it handed on.

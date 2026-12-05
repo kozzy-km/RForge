@@ -2650,6 +2650,38 @@
    "unit": "samples",
    "source": "estimated: half the 32-frame window. The queries are only armed once there is a decision (wants_gpu), so a full window of spans never exists at the decision point",
    "estimated": true
+  },
+  {
+   "name": "adaptive resolution up-solve aim",
+   "group": "performance governor",
+   "value": 15.833333,
+   "unit": "ms",
+   "source": "estimated: 95 % of the 60 fps target. Below RES_TARGET_MS, where a down-solve lands, so the two directions cannot ping-pong; ~9 % of margin under the over-target band",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution soft-headroom frames",
+   "group": "performance governor",
+   "value": 150,
+   "unit": "frames",
+   "source": "estimated: same evidence requirement as the existing climb (~2.5 s at 60 fps); giving pixels back is the risky direction",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution max gain per solve",
+   "group": "performance governor",
+   "value": 1.25,
+   "unit": "linear scale",
+   "source": "estimated: bounds the overshoot if the measured slope was optimistic; the next window corrects",
+   "estimated": true
+  },
+  {
+   "name": "chrome height grid",
+   "group": "ui",
+   "value": 16,
+   "unit": "points",
+   "source": "estimated: each ribbon tab's row has a different natural height, and a one-pixel viewport resize makes ensure_target rebuild every scene texture. Rounding the chrome up collapses near-equal tabs; the render target is never rounded",
+   "estimated": true
   }
  ]
 }

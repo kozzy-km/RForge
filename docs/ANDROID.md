@@ -31,6 +31,72 @@ Targets:
 `aarch64-linux-android` (arm64-v8a, every phone and tablet) and
 `x86_64-linux-android` (the emulator).
 
+
+## Updating without uninstalling
+
+Android replaces an installed app in place when three things match: the
+**package id**, the **signing key**, and a `versionCode` that is not lower than
+the installed one. Nothing needs to be uninstalled, and the app's data survives.
+
+RForge's package id is `com.rustudioreforge.androidapp`, deliberately different
+from the original rustudio's so the two install side by side. `version_code` lives
+in `crates/rustudio-android/manifest.yaml`.
+
+### Why every CI build currently needs an uninstall
+
+The *Repack arm64 APK … & sign* step in `.github/workflows/android-apk.yml` signs
+with the `ANDROID_SIGNING_PEM` repository secret when it is set. **When it is not
+set, it generates a throwaway RSA key with `keytool -genkeypair` on every run.**
+Every APK then has a different signature, and Android rejects the update with
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE` — on the phone that reads as "App not
+installed" or "conflicts with an existing package". That is not a bug in the
+build; it is a missing secret.
+
+Release-tag builds already refuse to run without it, for exactly this reason.
+
+### Setting a stable key (once)
+
+Run this on your own machine so the private key never leaves it. It creates a
+self-signed certificate valid for 30 years, which is normal for app signing:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 10950 \
+  -subj "/CN=RForge/O=RForge" \
+  -keyout rforge-key.pem -out rforge-cert.pem
+
+# The workflow reads one PEM that holds both the certificate and the key.
+cat rforge-cert.pem rforge-key.pem > rforge-signing.pem
+
+gh secret set ANDROID_SIGNING_PEM --repo kozzy-km/RForge < rforge-signing.pem
+
+# Keep rforge-signing.pem somewhere safe (a password manager), then delete it
+# from disk. GitHub secrets cannot be read back, by anyone.
+shred -u rforge-key.pem rforge-cert.pem rforge-signing.pem
+```
+
+Writing repository secrets needs a token with that permission; the default
+`GITHUB_TOKEN` inside a workflow does not have it.
+
+After the secret is set:
+
+1. **Uninstall once more.** The installed build was signed with a throwaway key,
+   so the first stable-key build still cannot replace it.
+2. From then on, install each new APK straight over the old one.
+
+Every build now prints the signer's certificate SHA-256 digest under
+*Signer certificate* in the release job. **Same digest across two builds means
+they can update each other in place**; a digest that changes means the key
+rotated and one uninstall is needed again.
+
+### Other cases that do need an uninstall
+
+- The package id changed (a different app, not an update).
+- Installing a **lower** `versionCode` than the one installed (a downgrade).
+- A `sharedUserId` change.
+- Corrupted persisted state after a schema change: use *Clear data*, not an
+  uninstall — that keeps the signature and the install.
+
+
 ## Building
 
 CI (`.github/workflows/android-apk.yml`) runs the core unit tests and builds

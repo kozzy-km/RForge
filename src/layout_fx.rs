@@ -24,6 +24,17 @@ const TAU: f32 = 0.055;
 /// Below this many points of difference the height is considered settled.
 const EPS: f32 = 0.35;
 
+/// H5: round a natural height up to the chrome grid, so two tabs whose rows
+/// differ by a few points ask for the *same* bar height and the 3D viewport
+/// never resizes between them. See `mech::CHROME_HEIGHT_STEP`.
+fn quantize(natural: f32) -> f32 {
+    if !natural.is_finite() || natural <= 0.0 {
+        return natural;
+    }
+    let step = rustudio_core::mech::CHROME_HEIGHT_STEP;
+    (natural / step).ceil() * step
+}
+
 #[derive(Clone, Copy)]
 struct Size {
     shown: f32,
@@ -54,6 +65,7 @@ pub fn height(ctx: &Context, key: impl egui::AsId) -> Option<f32> {
 /// panel's own margins. Advances the chase and asks for the next frame while it
 /// is still travelling.
 pub fn report_height(ctx: &Context, key: impl egui::AsId, natural: f32) {
+    let natural = quantize(natural);
     let id = Id::new(("rforge_layout_h", key));
     let anim = crate::motion::enabled();
     let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 0.05);
@@ -93,6 +105,55 @@ pub fn forget(key: impl egui::AsId) {
 mod tests {
     use super::*;
 
+    /// H5: two ribbon tabs whose rows differ by a few points must ask for the
+    /// same bar height, because a one-pixel viewport resize makes
+    /// `ensure_target` rebuild every scene texture and bind group.
+    #[test]
+    fn near_equal_heights_collapse_to_one_chrome_height() {
+        let step = rustudio_core::mech::CHROME_HEIGHT_STEP;
+        assert!(step > 1.0, "a one-point grid would collapse nothing");
+        // A row of small buttons vs a slightly taller one.
+        assert_eq!(quantize(61.0), quantize(63.5));
+        // Rounding is *up*, so the bucket that maps to a grid line is the one
+        // *below* it: (64 - step, 64]. 64 and 79 are deliberately in DIFFERENT
+        // buckets -- that is the case H5 does not fix.
+        assert_eq!(quantize(64.0 - step + 1.0), quantize(64.0));
+        assert_ne!(quantize(64.0), quantize(64.0 + step - 1.0));
+        // Rounding is *up*, so the content always fits inside the bar.
+        assert!(quantize(65.0) >= 65.0);
+        assert!(quantize(65.0) - 65.0 < step);
+        // Exactly on the grid is left alone.
+        assert_eq!(quantize(step * 4.0), step * 4.0);
+        // A genuinely taller tab still gets its own height.
+        assert!(quantize(61.0) < quantize(61.0 + step * 2.0));
+    }
+
+    #[test]
+    fn quantizing_leaves_nonsense_heights_alone() {
+        assert_eq!(quantize(0.0), 0.0);
+        assert_eq!(quantize(-4.0), -4.0);
+        assert!(quantize(f32::NAN).is_nan());
+        assert_eq!(quantize(f32::INFINITY), f32::INFINITY);
+    }
+
+    /// The chase must settle on the quantized value, so a tab switch inside one
+    /// bucket reports "settled" and never marks a UI-animation frame.
+    #[test]
+    fn a_switch_inside_one_bucket_does_not_animate() {
+        let c = ctx();
+        report_height(&c, "h5_test_bar", 61.0);
+        for _ in 0..200 {
+            report_height(&c, "h5_test_bar", 61.0);
+        }
+        let settled = height(&c, "h5_test_bar").expect("a height after the first report");
+        assert_eq!(settled, quantize(61.0));
+        // The other tab's row is a couple of points taller: same bucket, so the
+        // shown height does not move at all.
+        report_height(&c, "h5_test_bar", 63.5);
+        assert_eq!(height(&c, "h5_test_bar"), Some(settled));
+        forget("h5_test_bar");
+    }
+
     fn ctx() -> Context {
         let c = Context::default();
         c.begin_pass(egui::RawInput::default());
@@ -106,7 +167,9 @@ mod tests {
         forget("first");
         assert_eq!(height(&c, "first"), None);
         report_height(&c, "first", 40.0);
-        assert_eq!(height(&c, "first"), Some(40.0));
+        // H5: the bar is drawn on the chrome grid, rounded up so the content
+        // still fits. See `quantize`.
+        assert_eq!(height(&c, "first"), Some(quantize(40.0)));
         forget("first");
     }
 
