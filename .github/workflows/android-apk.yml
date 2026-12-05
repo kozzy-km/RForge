@@ -217,6 +217,24 @@ jobs:
             exit 1
           fi
 
+      # 294.1 MB of a 413.5 MB phone capture was "unattributed" because the
+      # pools that scale with the place were never counted. These pin the
+      # arithmetic the new memory rows report.
+      - name: GPU pool byte accounting unit tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: |
+          set -o pipefail
+          if ! cargo test --locked -p rustudio-render --lib gpu_pool_bytes_tests 2>&1 | tee /tmp/render-gpupools.log; then
+            python3 tools/ci/annotate-errors.py /tmp/render-gpupools.log
+            exit 1
+          fi
+          if grep -qE 'test result: ok\. 0 passed' /tmp/render-gpupools.log; then
+            echo "::error::the gpu_pool_bytes filter matched no tests (module renamed?)"
+            exit 1
+          fi
+
       # The chrome animation used to rebuild every scene texture once per frame.
       # These pin the settle policy: hold while it moves, rebuild once when calm.
       - name: Viewport resize settle unit tests

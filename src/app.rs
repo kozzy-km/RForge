@@ -6924,6 +6924,15 @@ impl RustudioApp {
                     ed.game.renderer.as_ref().map(|r| r.mesh_bytes()).unwrap_or(0),
                 );
                 dl::set_bytes("Luau heaps", ed.game.lua_heap_bytes());
+                // The pools that scale with the place. The loose-pixel row only
+                // sees decoded pixels before upload, so a textured place showed
+                // 0.0 there while its GPU textures went unaccounted.
+                let r = ed.game.renderer.as_ref();
+                dl::set_bytes("Part textures (GPU)", r.map(|r| r.part_texture_bytes()).unwrap_or(0));
+                dl::set_bytes("Material arrays (GPU)", r.map(|r| r.material_gpu_bytes()).unwrap_or(0));
+                dl::set_bytes("Material packs (CPU)", r.map(|r| r.material_cpu_bytes()).unwrap_or(0));
+                dl::set_bytes("Terrain & grass (GPU)", r.map(|r| r.terrain_bytes()).unwrap_or(0));
+                dl::set_bytes("Instances (GPU)", r.map(|r| r.instance_bytes()).unwrap_or(0));
                 // Section timing only while the Dev Log page is actually open:
                 // a phone that is not being measured pays nothing for it. This
                 // runs every 250 ms whether the dialog is open or not, so it

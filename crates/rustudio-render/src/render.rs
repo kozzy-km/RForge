@@ -124,6 +124,9 @@ fn settled_size(
 fn texture_bytes(format: wgpu::TextureFormat, size: [u32; 2], samples: u32, mips: u32) -> u64 {
     let bpp: u64 = match format {
         wgpu::TextureFormat::R8Unorm | wgpu::TextureFormat::R8Snorm | wgpu::TextureFormat::Stencil8 => 1,
+        // Two 8-bit channels. The material emission array is Rg8Unorm, and
+        // counting it as 4 B/px overstated that array by half again.
+        wgpu::TextureFormat::Rg8Unorm | wgpu::TextureFormat::Rg8Snorm => 2,
         wgpu::TextureFormat::Rgba16Float => 8,
         wgpu::TextureFormat::Rgba32Float => 16,
         wgpu::TextureFormat::Depth32FloatStencil8 => 5,
@@ -1820,6 +1823,26 @@ impl MaterialArrays {
             params,
             params_buf,
         }
+    }
+
+    /// GPU bytes of the three arrays, every layer and mip level included.
+    /// Albedo and surface are RGBA8, emission Rg8; `texture_bytes` is the one
+    /// place that knows what a format costs.
+    fn gpu_bytes(&self) -> u64 {
+        let side = self.size.max(1);
+        let layers = u64::from(self.capacity.max(1));
+        let mips = mip_levels(side, side);
+        let one = |format| texture_bytes(format, [side, side], 1, mips);
+        layers
+            * (one(wgpu::TextureFormat::Rgba8Unorm)
+                + one(wgpu::TextureFormat::Rgba8Unorm)
+                + one(wgpu::TextureFormat::Rg8Unorm))
+    }
+
+    /// RAM bytes of the retained CPU copies (the colour preview chains).
+    fn cpu_bytes(&self) -> u64 {
+        self.cpu.iter().map(|m| m.preview.len() as u64).sum::<u64>()
+            + (self.params.len() * std::mem::size_of::<[f32; 4]>()) as u64
     }
 
     /// Copies `from`'s first `layers` layers (every mip) into these arrays.
@@ -3973,6 +3996,11 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     /// Texture bind groups; index 0 is plain white.
     textures: Vec<wgpu::BindGroup>,
+    /// GPU bytes behind each slot above, mip chains included. The loose-pixel
+    /// counter only sees decoded pixels *before* upload, so once a texture was
+    /// uploaded and its CPU copy released it counted as nothing -- which is how
+    /// the largest pool on a textured place ended up inside "unattributed".
+    texture_slot_bytes: Vec<u64>,
     /// Unsubmitted texture upload bytes since the last staging flush.
     pending_upload_bytes: usize,
     /// See-through draws in Studio's encoded blend (SeeThrough).
@@ -4895,6 +4923,7 @@ impl Renderer {
             tex_layout,
             sampler,
             textures: Vec::new(),
+            texture_slot_bytes: Vec::new(),
             pending_upload_bytes: 0,
             black_view,
             instance_buf: Self::make_buf(
@@ -5231,6 +5260,8 @@ impl Renderer {
             wgpu::util::TextureDataOrder::LayerMajor,
             &mips,
         );
+        let mask_bytes = mask.map_or(0, |(w, h, _)| u64::from(w) * u64::from(h) * 4);
+        let slot_bytes = mips.len() as u64 + surface_mips.len() as u64 + mask_bytes;
         let uploaded = mips.len() + surface_mips.len() + mask.map_or(0, |(_, _, px)| px.len());
         self.pending_upload_bytes += uploaded;
         if self.pending_upload_bytes >= 32 * 1024 * 1024 {
@@ -5269,10 +5300,16 @@ impl Renderer {
         if let Some(i) = REUSE_TEXTURE_SLOT.with(|c| c.take()) {
             if let Some(slot) = self.textures.get_mut(i as usize) {
                 *slot = bg;
+                // The old textures in this slot are dropped with the old bind
+                // group, so their bytes go with them.
+                if let Some(b) = self.texture_slot_bytes.get_mut(i as usize) {
+                    *b = slot_bytes;
+                }
                 return i;
             }
         }
         self.textures.push(bg);
+        self.texture_slot_bytes.push(slot_bytes);
         (self.textures.len() - 1) as u32
     }
 
@@ -6208,6 +6245,36 @@ impl Renderer {
     /// than leaving the largest GPU pools inside "unattributed".
     pub fn mesh_bytes(&self) -> u64 {
         self.pool.bytes()
+    }
+
+    /// GPU bytes of every uploaded part texture, mip chains, SurfaceAppearance
+    /// maps and emissive masks included.
+    pub fn part_texture_bytes(&self) -> u64 {
+        self.texture_slot_bytes.iter().sum()
+    }
+
+    /// GPU bytes of the Studio material arrays (albedo, surface, emission).
+    pub fn material_gpu_bytes(&self) -> u64 {
+        self.materials.gpu_bytes()
+    }
+
+    /// RAM bytes of the material packs' retained colour previews and constants.
+    pub fn material_cpu_bytes(&self) -> u64 {
+        self.materials.cpu_bytes()
+    }
+
+    /// GPU bytes of the terrain and decoration-grass vertex buffers, including
+    /// the recycled ones held for brush edits.
+    pub fn terrain_bytes(&self) -> u64 {
+        let chunks = self.terrain_chunks.values().map(|c| c.capacity).sum::<u64>();
+        let grass = self.terrain_grass.values().map(|c| c.capacity).sum::<u64>();
+        let pooled = self.terrain_buf_pool.iter().map(|(_, b)| *b).sum::<u64>();
+        chunks + grass + pooled
+    }
+
+    /// GPU bytes of the per-frame and static instance buffers.
+    pub fn instance_bytes(&self) -> u64 {
+        ((self.instance_cap + self.static_cap) * std::mem::size_of::<InstanceRaw>()) as u64
     }
 
     fn ensure_target(&mut self, rs: &egui_wgpu::RenderState, size: [u32; 2], samples: u32) -> bool {
@@ -9252,6 +9319,11 @@ impl Renderer {
         self.clear_terrain();
         self.sky_base_raw = None;
         self.textures.truncate(1);
+        // Slot 0 is plain white and holds no texture of its own.
+        self.texture_slot_bytes.truncate(1);
+        if let Some(b) = self.texture_slot_bytes.first_mut() {
+            *b = 0;
+        }
         self.meshes.truncate(BUILTIN_MESHES);
         self.pool.slabs.clear();
         self.pool.pending.clear();
@@ -10801,5 +10873,86 @@ mod resize_settle_tests {
         }
         assert_eq!(rebuilds, 1, "one rebuild per settled layout, not one per frame");
         assert_eq!(held, [1127, 300], "and it ends at the exact size asked for");
+    }
+}
+
+/// The pools that scale with the place, which used to sit inside
+/// "unattributed": 294.1 MB of a 413.5 MB phone capture with every named row
+/// near zero. These pin the arithmetic the new rows report.
+#[cfg(test)]
+mod gpu_pool_bytes_tests {
+    use super::{mip_levels, texture_bytes};
+    use egui_wgpu::wgpu;
+
+    /// What `MaterialArrays::gpu_bytes` computes, without a device.
+    fn material_array_bytes(side: u32, layers: u32) -> u64 {
+        let side = side.max(1);
+        let mips = mip_levels(side, side);
+        let one = |f| texture_bytes(f, [side, side], 1, mips);
+        u64::from(layers.max(1))
+            * (one(wgpu::TextureFormat::Rgba8Unorm)
+                + one(wgpu::TextureFormat::Rgba8Unorm)
+                + one(wgpu::TextureFormat::Rg8Unorm))
+    }
+
+    #[test]
+    fn rg8_costs_two_bytes_a_texel_not_four() {
+        // The emission array is Rg8Unorm. Counting it as RGBA8 overstated it
+        // by half again.
+        assert_eq!(texture_bytes(wgpu::TextureFormat::Rg8Unorm, [64, 64], 1, 1), 64 * 64 * 2);
+        assert_eq!(texture_bytes(wgpu::TextureFormat::Rgba8Unorm, [64, 64], 1, 1), 64 * 64 * 4);
+    }
+
+    #[test]
+    fn a_one_layer_placeholder_array_is_tiny() {
+        // The arrays start at 1x1x1 before any pack loads; reporting megabytes
+        // there would be its own lie.
+        let b = material_array_bytes(1, 1);
+        assert_eq!(b, 4 + 4 + 2, "one texel per array: {b}");
+    }
+
+    #[test]
+    fn a_loaded_array_counts_every_layer_and_mip() {
+        let side = 512u32;
+        let layers = 24u32;
+        let mips = mip_levels(side, side);
+        assert_eq!(mips, 10, "512 -> 1 is ten levels");
+        // One RGBA8 chain: 512² + 256² + … + 1² texels, 4 bytes each.
+        let texels: u64 = (0..mips).map(|l| {
+            let s = u64::from((side >> l).max(1));
+            s * s
+        }).sum();
+        let expect = u64::from(layers) * texels * (4 + 4 + 2);
+        assert_eq!(material_array_bytes(side, layers), expect);
+        // And it is the size that makes this pool worth naming: tens of MB.
+        assert!(expect > 20_000_000, "{expect} bytes");
+    }
+
+    #[test]
+    fn doubling_the_layers_doubles_the_bytes() {
+        let a = material_array_bytes(256, 8);
+        let b = material_array_bytes(256, 16);
+        assert_eq!(b, a * 2);
+    }
+
+    #[test]
+    fn a_part_texture_slot_counts_its_whole_mip_chain() {
+        // 1024² RGBA8 with all eleven levels: the number a single big decal
+        // costs on the GPU, against the 0.0 the loose-pixel row showed once
+        // its CPU copy had been released.
+        let b = texture_bytes(wgpu::TextureFormat::Rgba8UnormSrgb, [1024, 1024], 1, 11);
+        assert_eq!(b, 5_592_404);
+        assert!(b > 5_000_000);
+    }
+
+    #[test]
+    fn a_surface_appearance_slot_adds_its_two_extra_textures() {
+        // add_texture_surface uploads colour + a normal/roughness/metalness
+        // map + an optional emissive mask; all three are RGBA8.
+        let colour = texture_bytes(wgpu::TextureFormat::Rgba8UnormSrgb, [512, 512], 1, 10);
+        let surface = texture_bytes(wgpu::TextureFormat::Rgba8Unorm, [512, 512], 1, 10);
+        let mask = texture_bytes(wgpu::TextureFormat::Rgba8Unorm, [256, 256], 1, 1);
+        assert_eq!(colour, surface);
+        assert_eq!(colour + surface + mask, 2 * colour + 256 * 256 * 4);
     }
 }
