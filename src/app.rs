@@ -440,6 +440,10 @@ pub struct RustudioApp {
     crash_dialog: crate::crash_dialog::CrashDialogState,
     pub(crate) last_ui_frame: Option<Instant>,
     last_plugin_tick: Instant,
+    /// The toolbar settings last handed to the plugin API. `set_editor_state`
+    /// takes a write lock on a global plugin threads read; the values change
+    /// when the person touches the toolbar, not every tick.
+    last_editor_state: Option<rustudio_engine::runtime::domains::testing::EditorState>,
     plugins_ticked_between_frames: bool,
     /// The window's egui context, for the ticks run between frames.
     egui_ctx: Option<egui::Context>,
@@ -892,6 +896,7 @@ impl RustudioApp {
             crash_dialog: crate::crash_dialog::CrashDialogState::from_pending_crash(),
             last_ui_frame: None,
             last_plugin_tick: Instant::now(),
+            last_editor_state: None,
             plugins_ticked_between_frames: false,
             egui_ctx: None,
             last_hidden_tick: Instant::now(),

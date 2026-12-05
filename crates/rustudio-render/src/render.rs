@@ -89,7 +89,7 @@ fn settled_size(
         *pending = None;
         return held_size;
     }
-    let area = |s: [u32; 2]| f32::from(s[0]) * f32::from(s[1]);
+    let area = |s: [u32; 2]| s[0] as f32 * s[1] as f32;
     let held_area = area(held_size);
     let ratio = if held_area > 0.0 { area(want) / held_area } else { 1.0 };
     // A different sample count is a quality change, not a resize: it needs new
