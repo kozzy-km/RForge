@@ -665,6 +665,93 @@ válvula de stall, armado de queries— también.
 
 ---
 
+## 7. G5 + A1–A4 — la rejilla para la cámara, y el trabajo que nadie lee
+
+### G5 — qué costaba la rejilla
+
+`grid_lines` emitía **siempre 258 líneas** (516 vértices), de −256 a +256 studs,
+sin importar la cámara. Se dibujan como `LineList` con *alpha blending* y sin
+escritura de profundidad, y `fs_line` les aplica un fade por distancia:
+`1 − clamp((d − 80) / 260, 0, 1)`. O sea que **el shader ya apagaba las líneas
+lejanas, pero el GPU igual las rasterizaba y mezclaba**: un fragmento con
+alpha 0 cuesta el blend completo.
+
+Medido con un proxy de píxeles mezclados (proyección + recorte al viewport +
+integral del fade del shader a lo largo del segmento, `target/sim_grid.py`):
+
+| Cámara | Líneas | Píxeles mezclados | Perceptible |
+|---|---|---|---|
+| La de la captura de rustudio (−55,6, 51, 4,2) | 258 → 258 | 194 232 → 187 855 (**−3 %**) | igual |
+| La de la captura de RForge (−574, 52, 0) | 258 → **60** | 122 258 → **2 139** (**−98 %**) | igual |
+| Cenital a 52 studs | 258 → 258 | 69 869 → 69 869 (0 %) | igual |
+| Alejada (0, 400, 400) | 258 → **0** | 166 713 → **0** (**−100 %**) | igual |
+
+**El ahorro depende de la cámara**, y eso es lo honesto: cerca del baseplate es
+poco, lejos es casi todo el pase. Lo que no cambia nunca es lo que se ve.
+
+Dos recortes, los dos invisibles por construcción:
+
+1. **Trim a la esfera de fade.** La distancia a lo largo de una recta es convexa,
+   así que la parte visible es un único intervalo: `|z − cz| ≤ √(R² − dx² − dy²)`.
+   Cada línea sigue teniendo **dos vértices**, y su extremo cae exactamente donde
+   `fs_line` llega a alpha 0. Hay un test que exige que cada extremo sea *o el
+   original, o está sobre la esfera*, y otro que compara las constantes de
+   `mech.rs` contra el texto de `shader.wgsl` para que no se separen nunca.
+2. **LOD por espaciado en pantalla.** Las líneas menores a menos de
+   `GRID_MIN_PX = 6` px se desvanecen (smoothstep entre 6 y 9 px, sin *popping*) y
+   las mayores —cuatro veces más separadas— toman el relevo. La grilla nunca
+   queda vacía.
+
+**La parte adaptativa** es la que pediste: el espaciado se mide en píxeles
+**renderizados**, no lógicos. Cuando el gobernador de resolución recorta el
+target, el focal baja y la rejilla suelta detalle sola, en cualquier dispositivo,
+sin una segunda perilla. Ejemplo medido: a 250 studs de altura, un target de
+1080 px dibuja 230 líneas y uno de 480 px dibuja **58**. A eso se suma un sesgo
+×1,5 para la clase de GPU débil. Un paso de rejilla de 0,1 studs, que antes
+significaba 10 242 líneas mezcladas por frame, ahora queda acotado por el LOD sin
+un tope que truncara la grilla.
+
+### A1–A4 — el trabajo por frame que nadie lee
+
+- **A1 + A2.** `frame_lighting` (gather de luces con culling, `sync_sky`,
+  `sync_indoor`, `sync_studs`, lightgrid, lightocc, cascadas) y el **env probe**
+  (raycasts en CPU) corrían **incluso en las frames que reutilizan la textura
+  cacheada** de una animación de chrome. Ahora `cached_drag_tex` se decide
+  primero y, si la frame va a reutilizar la textura, nada de eso se ejecuta: su
+  resultado no lo lee nadie. Son exactamente las frames donde el presupuesto es
+  más ajustado. `sync_view_draws` tiene la misma guarda, espejando la condición
+  de `draw_world` (mismos flags, misma firma de escena, y una textura que existe
+  de verdad); `terrain_dirty` queda pendiente en vez de consumirse.
+- **A3.** `wire_geometry` **clonaba el registro entero** de
+  WireframeHandleAdornments (cada línea, cada String) en cada frame. Ahora hay
+  un contador de revisión en el registro —`AddLine`/`AddText` son estado de
+  runtime que el journal no ve, así que sin él una caché congelaría los
+  wireframes de un script— y la geometría se reutiliza mientras no cambien ni el
+  documento ni el registro. La clave incluye el **id del documento**: dos lugares
+  recién abiertos pueden compartir posición de journal.
+- **A4.** La rejilla es una función pura de `(paso, vista)`, así que se cachea con
+  la vista cuantizada (cámara a 1/32 stud, focal a 4 px). Un visor quieto —o uno
+  donde solo se mueve el chrome— **no reconstruye nada**.
+
+**Lo que descarté, y por qué:** cachear `frame_lighting` también en frames
+frescas, keyed por firma. La superficie de entradas es ancha (sky, interior,
+studs, terreno, ajustes, skybox cargado) y el beneficio es casi nulo: en reposo
+el editor repinta cada 300 ms, y con la cámara en movimiento la firma cambia cada
+frame, así que la caché nunca acertaría. Riesgo alto, ganancia baja: no.
+
+### Verificación
+
+- **11 tests nuevos** en `scene::grid_tests` y **2** en `game_view::wire_cache_tests`,
+  más 2 pasos de CI con la guarda de "0 passed".
+- Cada aserción se validó antes contra `target/sim_grid.py` (**21 checks, 0
+  fallos**), que además mide los píxeles mezclados de la tabla de arriba.
+- Contadores nuevos en el profiler: `Grid lines drawn`, `Grid rebuilds`,
+  `Wireframe rebuilds`.
+- Sin captura before/after en el teléfono todavía: la regla de 5 puntos de §3
+  sigue pendiente, y estos números son del proxy, no del dispositivo.
+
+---
+
 ## Orden recomendado
 
 1. ~~**Bug de ventanas flotantes** (§1)~~ — **hecho**, mergeado en el PR #12.
@@ -674,12 +761,13 @@ válvula de stall, armado de queries— también.
    dispositivo, perfil a 60 fps, SunRays por tier. Más el APK único de arm64.
 5. ~~**I1–I5**~~ — **hecho** en esta rama (§6): la regresión de las animaciones,
    resolución primero / detalle después, y el presupuesto de píxeles aprendido.
-6. **G5** — overdraw de grid/baseplate en visores grandes.
-6. **A1–A5** — trabajo por frame en edición (alta ganancia, bajo riesgo).
-7. **C1–C2** — UI/egui (ganancia media).
-8. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
-9. **D1–D2** — Luau (verificación).
-10. **F** — 32-bit: `docs/ANDROID-32BIT.md` §0 dice qué dispositivos quedan
+6. ~~**G5 + A1–A4**~~ — **hecho** en esta rama (§7): la rejilla se construye para
+   la cámara, y el trabajo por frame que nadie lee ya no se hace.
+7. **A5** — batches de GUI por frame (queda el único punto de A).
+8. **C1–C2** — UI/egui (ganancia media).
+9. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
+10. **D1–D2** — Luau (verificación).
+11. **F** — 32-bit: `docs/ANDROID-32BIT.md` §0 dice qué dispositivos quedan
     afuera (Android Go de 32 bits y hardware pre-2016) y por qué va después.
 
 G va primero porque la medición del usuario muestra que el cuello de botella es

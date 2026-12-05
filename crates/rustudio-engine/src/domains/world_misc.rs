@@ -62,6 +62,12 @@ thread_local! {
     static JOIN: RefCell<HashMap<u64, (Option<Ref>, Option<Ref>)>> = RefCell::new(HashMap::new());
     /// WireframeHandleAdornment geometry (per document and adornment).
     static WIREFRAMES: RefCell<HashMap<(u64, Ref), Wire>> = RefCell::new(HashMap::new());
+    /// A3: bumped by every change to `WIREFRAMES`, so the viewport can cache
+    /// `wire_geometry` instead of cloning the whole registry every frame.
+    /// `AddLine`/`AddText` are runtime state, not document properties, so the
+    /// journal does not see them: without this counter a cache would freeze a
+    /// script's wireframes.
+    static WIREFRAME_REV: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// DragDetector → its style / permission functions and constraints.
     static DRAG_FNS: RefCell<HashMap<(u64, Ref), Vec<(String, mlua::Function)>>> = RefCell::new(HashMap::new());
     /// DragDetector → its constraint functions (priority, function, connection).
@@ -200,6 +206,17 @@ pub struct Wire {
     pub texts: Vec<(Vec3, String, f32)>,
 }
 
+fn bump_wireframes() {
+    WIREFRAME_REV.with(|r| r.set(r.get().wrapping_add(1)));
+}
+
+/// A3: the revision of the wireframe registry. Changes on every `AddLine`,
+/// `AddText`, `Clear` and document teardown, which is what lets the viewport
+/// reuse the geometry it built instead of rebuilding it every frame.
+pub fn wireframes_revision() -> u64 {
+    WIREFRAME_REV.with(|r| r.get())
+}
+
 /// Every wireframe with geometry on a document (the renderer's view).
 pub fn wireframes(doc: u64) -> Vec<(Ref, Wire)> {
     WIREFRAMES.with(|m| m.borrow().iter().filter(|((d, _), w)| *d == doc && (!w.lines.is_empty() || !w.texts.is_empty())).map(|((_, r), w)| (*r, w.clone())).collect())
@@ -294,6 +311,7 @@ fn wireframe(lua: &Lua, name: &str, this: Ref, args: &MultiValue) -> mlua::Resul
         }
         _ => {
             WIREFRAMES.with(|m| m.borrow_mut().remove(&(id, this)));
+            bump_wireframes();
             return none();
         }
     }
@@ -305,6 +323,7 @@ fn wireframe(lua: &Lua, name: &str, this: Ref, args: &MultiValue) -> mlua::Resul
             w.texts.push(t);
         }
     });
+    bump_wireframes();
     none()
 }
 
@@ -567,6 +586,7 @@ pub(super) fn clear_doc(doc_id: u64) {
         m.borrow_mut().remove(&doc_id);
     });
     WIREFRAMES.with(|m| m.borrow_mut().retain(|(d, _), _| *d != doc_id));
+    bump_wireframes();
     DRAG_FNS.with(|m| m.borrow_mut().retain(|(d, _), _| *d != doc_id));
     DRAG_CONSTRAINTS.with(|m| m.borrow_mut().retain(|(d, _), _| *d != doc_id));
     DRAG.with(|m| m.borrow_mut().retain(|(d, _), _| *d != doc_id));

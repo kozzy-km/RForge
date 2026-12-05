@@ -92,6 +92,11 @@ pub fn sample(game: &Game) {
     counter("3D pixel budget", Cat::Render, game.adaptive_scale.budget_px() as f64);
     counter("3D resolution exhausted", Cat::Render, f64::from(u8::from(game.adaptive_scale.exhausted())));
     counter("3D gpu timing armed", Cat::Render, f64::from(u8::from(game.adaptive_scale.wants_gpu())));
+    // G5/A4: how much of the grid pass survives the camera-aware build, and how
+    // often the two geometry caches actually had to rebuild.
+    counter("Grid lines drawn", Cat::Render, (game.grid_cache.len() / 2) as f64);
+    counter("Grid rebuilds", Cat::Render, game.grid_cache.builds() as f64);
+    counter("Wireframe rebuilds", Cat::Render, game.wire_cache.builds() as f64);
     counter(
         "3D target pixels",
         Cat::Render,

@@ -1705,18 +1705,21 @@ pub fn decal_face_of(n: Vec3) -> Option<u32> {
     })
 }
 
+/// The whole edit grid, untrimmed: every line across the full extent. Kept for
+/// the fidelity captures, which compare a fixed view against Studio; the
+/// viewport draws [`grid_lines_view`] instead (G5).
 pub fn grid_lines(out: &mut Vec<LineVertex>, step: f32) {
     let ext = mech::GRID_EXTENT;
     let step = if step > 0.0 { step } else { mech::GRID_SPACING };
     let n = (ext / step) as i32;
-    let y = 0.1;
+    let y = mech::GRID_Y;
     for i in -n..=n {
         let t = i as f32 * step;
         let major = i % 4 == 0;
         let c = if major {
-            Vec4::new(1.0, 1.0, 1.0, 0.32)
+            Vec4::new(1.0, 1.0, 1.0, mech::GRID_MAJOR_ALPHA)
         } else {
-            Vec4::new(1.0, 1.0, 1.0, 0.14)
+            Vec4::new(1.0, 1.0, 1.0, mech::GRID_MINOR_ALPHA)
         };
         for (a, b) in [
             (Vec3::new(t, y, -ext), Vec3::new(t, y, ext)),
@@ -1731,6 +1734,158 @@ pub fn grid_lines(out: &mut Vec<LineVertex>, step: f32) {
                 color: c.to_array(),
             });
         }
+    }
+}
+
+/// What the viewport tells the grid about the camera (G5).
+///
+/// The grid used to be the same 258 blended lines whatever the camera did:
+/// each one a full alpha-blended pass over the viewport, including the ones
+/// `fs_line` was about to fade to alpha 0 and the ones so close together on
+/// screen that they read as a moiré rather than a grid. This is what it takes
+/// to build only the part that can be seen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GridView {
+    /// Camera position, world studs.
+    pub cam: Vec3,
+    /// Focal length in **rendered** pixels: `(height / 2) / tan(fov_y / 2)`.
+    /// Rendered, not logical, and that is the adaptive part: when the
+    /// resolution governor trims the target, the grid loses detail with it on
+    /// every device, without a second knob to tune.
+    pub focal_px: f32,
+    /// Smallest on-screen spacing a minor line may have. 0 disables the LOD,
+    /// which is what an orthographic view wants: its spacing has no depth.
+    pub min_px: f32,
+}
+
+impl GridView {
+    /// Snap the view so an idle viewport rebuilds nothing (A4). Every step is
+    /// far below a pixel at any sane zoom, and the only thing the camera step
+    /// moves is a line end that sits where the fade is already zero.
+    pub fn quantized(self) -> Self {
+        let q = |v: f32, s: f32| (v / s).round() * s;
+        Self {
+            cam: Vec3::new(q(self.cam.x, 0.03125), q(self.cam.y, 0.03125), q(self.cam.z, 0.03125)),
+            focal_px: q(self.focal_px, 4.0),
+            min_px: q(self.min_px, 0.25),
+        }
+    }
+}
+
+/// Trim one axis-aligned grid line to the sphere where the shader's distance
+/// fade reaches zero, and report the distance of its closest kept point.
+///
+/// The fade is a sphere around the camera and distance along a line is convex,
+/// so the visible part is a single interval: no subdivision, still two vertices
+/// per line, and the trimmed end lands exactly where `fs_line` reaches alpha 0.
+fn trim_line(t: f32, perp: f32, along: f32, dy: f32, ext: f32, r: f32) -> Option<(f32, f32, f32)> {
+    let off = t - perp;
+    let d2 = off * off + dy * dy;
+    if d2 >= r * r {
+        return None;
+    }
+    let h = (r * r - d2).sqrt();
+    let lo = (along - h).max(-ext);
+    let hi = (along + h).min(ext);
+    if hi - lo <= 1e-4 {
+        return None;
+    }
+    let near = along.clamp(lo, hi) - along;
+    Some((lo, hi, (d2 + near * near).sqrt()))
+}
+
+/// How visible a line is at this on-screen spacing: 0 below `min_px`, 1 at
+/// `min_px * GRID_LOD_FADE`, smooth in between so moving the camera crossfades
+/// the level of detail instead of popping lines on and off.
+fn lod_alpha(spacing_px: f32, min_px: f32) -> f32 {
+    if min_px <= 0.0 {
+        return 1.0;
+    }
+    let hi = min_px * mech::GRID_LOD_FADE;
+    let t = ((spacing_px - min_px) / (hi - min_px)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// G5: the edit grid built for what this camera can actually see.
+///
+/// Two savings, both invisible by construction:
+/// - lines (and line ends) whose distance fade is already zero are never
+///   emitted, so the GPU does not shade and blend fragments at alpha 0;
+/// - minor lines closer together on screen than `view.min_px` fade out and the
+///   majors — four times further apart — take over, which is both fewer blended
+///   pixels and no moiré when the camera pulls back.
+pub fn grid_lines_view(out: &mut Vec<LineVertex>, step: f32, view: GridView) {
+    let ext = mech::GRID_EXTENT;
+    let step = if step > 0.0 { step } else { mech::GRID_SPACING };
+    let n = (ext / step) as i32;
+    let y = mech::GRID_Y;
+    let dy = y - view.cam.y;
+    let r = mech::GRID_FADE_END;
+    for i in -n..=n {
+        let t = i as f32 * step;
+        let major = i % 4 == 0;
+        let base = if major { mech::GRID_MAJOR_ALPHA } else { mech::GRID_MINOR_ALPHA };
+        for axis in 0..2 {
+            let (perp, along) = if axis == 0 {
+                (view.cam.x, view.cam.z)
+            } else {
+                (view.cam.z, view.cam.x)
+            };
+            let Some((lo, hi, d)) = trim_line(t, perp, along, dy, ext, r) else {
+                continue;
+            };
+            let spacing = step * view.focal_px / d.max(0.05);
+            // A major stands in for the four minors around it, so it is judged
+            // at four times the spacing: the grid never goes blank.
+            let a = base * lod_alpha(if major { spacing * 4.0 } else { spacing }, view.min_px);
+            if a <= 0.004 {
+                continue;
+            }
+            let c = Vec4::new(1.0, 1.0, 1.0, a).to_array();
+            let (a3, b3) = if axis == 0 {
+                (Vec3::new(t, y, lo), Vec3::new(t, y, hi))
+            } else {
+                (Vec3::new(lo, y, t), Vec3::new(hi, y, t))
+            };
+            out.push(LineVertex { pos: a3.to_array(), color: c });
+            out.push(LineVertex { pos: b3.to_array(), color: c });
+        }
+    }
+}
+
+/// A4: the grid is a pure function of `(step, view)`, so an idle viewport — or
+/// one where only the chrome is animating — rebuilds nothing at all.
+#[derive(Default)]
+pub struct GridCache {
+    key: Option<(f32, GridView)>,
+    lines: Vec<LineVertex>,
+    builds: u32,
+}
+
+impl GridCache {
+    pub fn get(&mut self, step: f32, view: GridView) -> &[LineVertex] {
+        let view = view.quantized();
+        let step = if step > 0.0 { step } else { mech::GRID_SPACING };
+        if self.key != Some((step, view)) {
+            self.lines.clear();
+            grid_lines_view(&mut self.lines, step, view);
+            self.key = Some((step, view));
+            self.builds = self.builds.saturating_add(1);
+        }
+        &self.lines
+    }
+
+    /// How many times the grid was actually rebuilt (profiler counter).
+    pub fn builds(&self) -> u32 {
+        self.builds
+    }
+
+    pub fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
     }
 }
 
@@ -2049,5 +2204,179 @@ mod tests {
             deformed[67 * 3],
             expected_67
         );
+    }
+}
+
+/// G5/A4: the grid the viewport draws is built for the camera, and only when
+/// something it depends on changed. Every assertion here was checked first
+/// against `target/sim_grid.py`, which also measures the blended-pixel count.
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+
+    /// Focal length in pixels for a target `h` pixels tall at Studio's 70° fov.
+    fn focal(h: f32) -> f32 {
+        (h * 0.5) / (70.0f32.to_radians() * 0.5).tan()
+    }
+
+    fn view(cam: Vec3, h: f32) -> GridView {
+        GridView { cam, focal_px: focal(h), min_px: mech::GRID_MIN_PX }
+    }
+
+    fn build(step: f32, v: GridView) -> Vec<LineVertex> {
+        let mut out = Vec::new();
+        grid_lines_view(&mut out, step, v);
+        out
+    }
+
+    fn full(step: f32) -> Vec<LineVertex> {
+        let mut out = Vec::new();
+        grid_lines(&mut out, step);
+        out
+    }
+
+    /// The CPU trim and the shader's fade must describe the same sphere, or the
+    /// grid would either lose visible lines or keep paying for invisible ones.
+    #[test]
+    fn grid_fade_matches_the_shader() {
+        let shader = include_str!("shader.wgsl");
+        let needle = format!(
+            "(d - {:.1}) / {:.1}",
+            mech::GRID_FADE_START,
+            mech::GRID_FADE_END - mech::GRID_FADE_START
+        );
+        assert!(
+            shader.contains(&needle),
+            "fs_line no longer fades with {needle}; GRID_FADE_* and the shader drifted apart"
+        );
+    }
+
+    #[test]
+    fn a_camera_outside_the_fade_sphere_draws_nothing() {
+        // 900 studs up, and 900 away horizontally: the shader would fade every
+        // one of these fragments to alpha 0, so none of them is emitted.
+        assert!(build(mech::GRID_SPACING, view(Vec3::new(0.0, 900.0, 0.01), 1080.0)).is_empty());
+        assert!(build(mech::GRID_SPACING, view(Vec3::new(0.0, 52.0, 900.0), 1080.0)).is_empty());
+        assert!(!full(mech::GRID_SPACING).is_empty(), "the untrimmed grid still draws them");
+    }
+
+    #[test]
+    fn a_close_camera_keeps_every_line_at_full_alpha() {
+        let v = view(Vec3::new(0.0, 52.0, 0.01), 1080.0);
+        let got = build(mech::GRID_SPACING, v);
+        assert_eq!(got.len(), full(mech::GRID_SPACING).len());
+        let majors = got.chunks(2).filter(|c| (c[0].color[3] - mech::GRID_MAJOR_ALPHA).abs() < 1e-6).count();
+        let minors = got.chunks(2).filter(|c| (c[0].color[3] - mech::GRID_MINOR_ALPHA).abs() < 1e-6).count();
+        assert_eq!((majors, minors), (66, 192));
+    }
+
+    #[test]
+    fn every_endpoint_is_inside_the_fade_sphere_and_the_extent() {
+        for cam in [
+            Vec3::new(0.0, 52.0, 0.01),
+            Vec3::new(-574.0, 52.0, 0.0),
+            Vec3::new(200.0, 30.0, -180.0),
+            Vec3::new(0.0, 300.0, 0.01),
+        ] {
+            for vtx in build(mech::GRID_SPACING, view(cam, 1080.0)) {
+                let p = Vec3::from_array(vtx.pos);
+                assert!(p.distance(cam) <= mech::GRID_FADE_END + 1e-3, "{p:?} is past the fade");
+                assert!(p.x.abs() <= mech::GRID_EXTENT + 1e-3 && p.z.abs() <= mech::GRID_EXTENT + 1e-3);
+                assert!((p.y - mech::GRID_Y).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn pulling_the_camera_back_never_adds_lines() {
+        let counts: Vec<usize> = [20.0, 40.0, 80.0, 160.0, 320.0, 640.0]
+            .iter()
+            .map(|&h| build(mech::GRID_SPACING, view(Vec3::new(0.0, h, 0.01), 1080.0)).len())
+            .collect();
+        assert!(counts.windows(2).all(|w| w[0] >= w[1]), "{counts:?}");
+    }
+
+    /// The adaptive part: the spacing is measured in *rendered* pixels, so the
+    /// same camera on a smaller target — what the resolution governor produces
+    /// on a phone that is struggling — drops the minors and keeps the majors.
+    #[test]
+    fn the_lod_follows_the_rendered_target_size() {
+        let cam = Vec3::new(0.0, 250.0, 0.01);
+        let big = build(mech::GRID_SPACING, view(cam, 1080.0));
+        let small = build(mech::GRID_SPACING, view(cam, 480.0));
+        assert!(small.len() < big.len(), "{} vs {}", small.len(), big.len());
+        assert!(
+            small.chunks(2).any(|c| c[0].color[3] > mech::GRID_MINOR_ALPHA),
+            "the majors must survive: the grid never goes blank"
+        );
+    }
+
+    #[test]
+    fn a_weak_gpu_biases_the_lod_but_never_adds_detail() {
+        let cam = Vec3::new(0.0, 200.0, 0.01);
+        let capable = build(mech::GRID_SPACING, view(cam, 1080.0));
+        let mut weak_v = view(cam, 1080.0);
+        weak_v.min_px *= mech::GRID_LOD_BIAS_WEAK;
+        let weak = build(mech::GRID_SPACING, weak_v);
+        assert!(weak.len() <= capable.len(), "{} vs {}", weak.len(), capable.len());
+    }
+
+    #[test]
+    fn an_orthographic_view_keeps_every_line() {
+        let mut v = view(Vec3::new(0.0, 52.0, 0.01), 1080.0);
+        v.min_px = 0.0;
+        assert_eq!(build(mech::GRID_SPACING, v).len(), full(mech::GRID_SPACING).len());
+    }
+
+    /// A 0.1-stud grid used to mean 10 242 blended lines every frame. The LOD
+    /// bounds the output without a cap that would truncate the grid.
+    #[test]
+    fn a_tiny_grid_step_stays_bounded() {
+        let got = build(0.1, view(Vec3::new(0.0, 52.0, 0.01), 1080.0));
+        assert!(got.len() < full(mech::GRID_SPACING).len() * 2, "{} lines", got.len());
+        assert!(full(0.1).len() > 10_000, "the untrimmed grid really is that big");
+    }
+
+    #[test]
+    fn the_cache_rebuilds_only_when_the_view_changes() {
+        let mut c = GridCache::default();
+        let v = view(Vec3::new(0.0, 52.0, 0.01), 1080.0);
+        let n = c.get(mech::GRID_SPACING, v).len();
+        assert_eq!(c.builds(), 1);
+        for _ in 0..120 {
+            assert_eq!(c.get(mech::GRID_SPACING, v).len(), n);
+        }
+        assert_eq!(c.builds(), 1, "an idle viewport rebuilt the grid");
+        // Sub-quantum camera jitter is the same key.
+        let jitter = GridView { cam: v.cam + Vec3::splat(0.004), focal_px: v.focal_px + 1.0, ..v };
+        c.get(mech::GRID_SPACING, jitter);
+        assert_eq!(c.builds(), 1);
+        // A real move, a new step, and a new target size each rebuild once.
+        c.get(mech::GRID_SPACING, view(Vec3::new(1.0, 52.0, 0.01), 1080.0));
+        assert_eq!(c.builds(), 2);
+        c.get(2.0, view(Vec3::new(1.0, 52.0, 0.01), 1080.0));
+        assert_eq!(c.builds(), 3);
+        c.get(2.0, view(Vec3::new(1.0, 52.0, 0.01), 480.0));
+        assert_eq!(c.builds(), 4);
+    }
+
+    /// The trim may only remove fragments the shader already fades to nothing:
+    /// every endpoint is either the original one, or sits exactly on the sphere
+    /// where `fs_line` reaches alpha 0.
+    #[test]
+    fn every_endpoint_is_either_the_original_or_on_the_fade_boundary() {
+        let cam = Vec3::new(-55.6, 51.0, 4.2);
+        let got = build(mech::GRID_SPACING, view(cam, 1080.0));
+        let mut trimmed = 0;
+        for vtx in got {
+            let p = Vec3::from_array(vtx.pos);
+            let d = p.distance(cam);
+            let on_extent = (p.x.abs() - mech::GRID_EXTENT).abs() < 1e-3
+                || (p.z.abs() - mech::GRID_EXTENT).abs() < 1e-3;
+            let on_fade = (d - mech::GRID_FADE_END).abs() < 1e-2;
+            assert!(on_extent || on_fade, "{p:?} is neither the original end nor the fade boundary");
+            trimmed += usize::from(on_fade && !on_extent);
+        }
+        assert!(trimmed > 0, "this camera should have trimmed something");
     }
 }

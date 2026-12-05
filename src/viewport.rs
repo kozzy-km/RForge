@@ -1827,7 +1827,35 @@ impl Editor {
             && !*NO_GRID.get_or_init(|| std::env::var_os("RUSTUDIO_NO_GRID").is_some())
             && !self.clean_view
         {
-            scene::grid_lines(&mut lines, self.ui.grid_size);
+            // G5: build the grid for what this camera can see, and only when
+            // something it depends on changed (A4). The focal length is in
+            // *rendered* pixels — last frame's target, which is the size this
+            // frame will draw at unless the rect just changed — so when the
+            // adaptive governor trims the resolution the grid drops its minor
+            // lines with it, on every device, without a second knob.
+            let ppp = ctx.pixels_per_point();
+            let h = match self.game.last_render_target[1] {
+                0 => (rect.height() * ppp).max(1.0),
+                px => px as f32,
+            };
+            let cam = &self.game.cam;
+            let view = scene::GridView {
+                cam: cam.pos,
+                focal_px: (h * 0.5) / (cam.fov_deg.to_radians() * 0.5).tan().max(1e-3),
+                // An orthographic view has no depth to judge spacing by, so it
+                // keeps every line and only gets the distance trim.
+                min_px: if cam.ortho.is_some() {
+                    0.0
+                } else {
+                    mech::GRID_MIN_PX
+                        * if rustudio_core::rustudio_settings::weak_gpu() {
+                            mech::GRID_LOD_BIAS_WEAK
+                        } else {
+                            1.0
+                        }
+                },
+            };
+            lines.extend_from_slice(self.game.grid_cache.get(self.ui.grid_size, view));
         }
         drop(vp_prepare);
         let painter = ui.painter_at(rect);

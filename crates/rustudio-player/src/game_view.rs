@@ -9,6 +9,49 @@ use rustudio_render::{render::{Frame, LineVertex, PartDraw, vf::Request}, scene}
 
 use crate::game::Game;
 
+/// A3: what the viewport draws for the place's WireframeHandleAdornments.
+///
+/// `wire_geometry` clones the whole registry (every line, every text String)
+/// on each call, and it used to be called every frame. Its output is a pure
+/// function of the document and the registry, so it is keyed by both: the
+/// journal for the document, `wireframes_revision()` for the registry, because
+/// `AddLine` / `AddText` are runtime state the journal never sees.
+#[derive(Default)]
+pub struct WireCache {
+    key: (u64, u64, u64),
+    built: bool,
+    lines: Vec<LineVertex>,
+    texts: Vec<(Vec3, String, f32, [f32; 4])>,
+    builds: u32,
+}
+
+impl WireCache {
+    fn refresh(&mut self, doc: &rustudio_core::doc::Document) {
+        // The document id is part of the key: two freshly opened places can
+        // share a journal position, and the cache must not survive the switch.
+        let key = (
+            doc.id,
+            doc.journal_end(),
+            rustudio_engine::runtime::domains::world::misc::wireframes_revision(),
+        );
+        if self.built && self.key == key {
+            return;
+        }
+        let (lines, texts) = rustudio_engine::runtime::domains::world::misc::wire_geometry(doc);
+        self.lines.clear();
+        self.lines.extend(lines.into_iter().map(|(pos, color)| LineVertex { pos, color }));
+        self.texts = texts;
+        self.key = key;
+        self.built = true;
+        self.builds = self.builds.saturating_add(1);
+    }
+
+    /// How many times the geometry was actually rebuilt (profiler counter).
+    pub fn builds(&self) -> u32 {
+        self.builds
+    }
+}
+
 impl Game {
     /// This frame's Highlight instances (highlight.rs): enabled, adorning
     /// (Adornee, else the parent) something in the Workspace; the parts
@@ -2325,6 +2368,27 @@ impl Game {
     /// The part (resolved to its top-level Model unless Alt is held) under a point.
 
     pub fn sync_view_draws(&mut self, ctx: &egui::Context) {
+        // A1: a frame that will reuse the cached scene texture reads none of
+        // these uploads. The condition mirrors `draw_world`'s `cached_drag_tex`
+        // exactly — same animation flags, same scene signature, and a texture
+        // that really exists — so a frame that ends up rendering always gets
+        // its syncs. `terrain_dirty` is left set rather than consumed, so the
+        // next fresh frame still picks it up.
+        if !self.is_playing() {
+            let ui_anim = ctx.data(|d| {
+                d.get_temp::<bool>(egui::Id::new("rforge_ui_anim_current")).unwrap_or(false)
+            });
+            let sep_dragged = ctx.data(|d| {
+                d.get_temp::<bool>(egui::Id::new("egui_dock_separator_dragged")).unwrap_or(false)
+            });
+            if (ui_anim || sep_dragged)
+                && self.renderer.as_ref().and_then(|r| r.texture_id).is_some()
+                && self.ui_anim_sig
+                    == Some((self.doc.journal_end(), self.cam.pos, self.cam.forward()))
+            {
+                return;
+            }
+        }
         {
             let _s = rustudio_core::bench::scope("vp_sync_draws");
             self.sync_draws();
@@ -2451,9 +2515,10 @@ impl Game {
             self.adaptive_scale.observe(ms, render_ms, px, !ui_only_frame);
         }
         let quality = self.quality_profile();
-        // WireframeHandleAdornments (domains/world_misc.rs).
-        let (wire_lines, wire_texts) = rustudio_engine::runtime::domains::world::misc::wire_geometry(&self.doc);
-        lines.extend(wire_lines.into_iter().map(|(pos, color)| LineVertex { pos, color }));
+        // WireframeHandleAdornments (domains/world_misc.rs), rebuilt only when
+        // the document or the wireframe registry changed (A3).
+        self.wire_cache.refresh(&self.doc);
+        lines.extend_from_slice(&self.wire_cache.lines);
         let ppp = ctx.pixels_per_point();
         let mut size = [
             (rect.width() * ppp).round().max(1.0) as u32,
@@ -2522,25 +2587,11 @@ impl Game {
         }
         self.last_render_scale = scale;
         self.last_render_target = size;
-        let (globals, postfx, lights, shadows, sun_cascades) = {
-            let _l = rustudio_core::bench::scope("lighting");
-            self.frame_lighting(rrect)
-        };
-        // Studio's scene environment probe (env_probe.rs): the PBR
-        // technologies' 128 px indoor reflection cube.
-        // Skip on PowerVR to avoid per-frame CPU raycasts + cubemap convolution passes.
-        let probe = (!is_powervr && quality.is_none_or(|p| p.detail() >= 2.0) && globals.env_spec[2] > 0.5 && std::env::var_os("RUSTUDIO_NO_ENV_PROBE").is_none()).then(|| {
-            let _p = rustudio_core::bench::scope("env_probe");
-            let revision = self.renderer.as_ref().map_or(0, |r| r.static_gen());
-            let now = rustudio_core::sim_clock::since(started).as_secs_f64();
-            let dt = ctx.input(|i| i.unstable_dt);
-            let (doc, scene) = (&self.doc, &self.scene);
-            let ray = |o: Vec3, d: Vec3, len: f32| rustudio_engine::env_probe::world_ray(doc, scene, o, d, len);
-            self.env_probe.update(self.cam.pos, self.cam.forward(), dt, now, revision, &ray)
-        });
-        let vp_render = rustudio_core::bench::scope("vp_render");
-        let no_world_gui_or_fx = self.gui.world_batches.is_empty()
-            && self.effects.drawn().is_none_or(|f| f.draws.is_empty());
+        // A1/A2: decide first whether this frame will reuse the cached scene
+        // texture. When it does, everything below — the lighting gather and its
+        // GPU uploads, the environment probe's CPU raycasts, the whole render —
+        // is work whose result nothing reads. Those are exactly the frames
+        // where the chrome is animating and the frame budget is tightest.
         let cached_drag_tex = if (sep_dragged || reuse_ui_anim) && !playing {
             self.renderer.as_ref().and_then(|r| r.texture_id)
         } else {
@@ -2549,38 +2600,56 @@ impl Game {
         let tex = if let Some(cached) = cached_drag_tex {
             Some(cached)
         } else {
+            let (globals, postfx, lights, shadows, sun_cascades) = {
+                let _l = rustudio_core::bench::scope("lighting");
+                self.frame_lighting(rrect)
+            };
+            // Studio's scene environment probe (env_probe.rs): the PBR
+            // technologies' 128 px indoor reflection cube.
+            // Skip on PowerVR to avoid per-frame CPU raycasts + cubemap convolution passes.
+            let probe = (!is_powervr && quality.is_none_or(|p| p.detail() >= 2.0) && globals.env_spec[2] > 0.5 && std::env::var_os("RUSTUDIO_NO_ENV_PROBE").is_none()).then(|| {
+                let _p = rustudio_core::bench::scope("env_probe");
+                let revision = self.renderer.as_ref().map_or(0, |r| r.static_gen());
+                let now = rustudio_core::sim_clock::since(started).as_secs_f64();
+                let dt = ctx.input(|i| i.unstable_dt);
+                let (doc, scene) = (&self.doc, &self.scene);
+                let ray = |o: Vec3, d: Vec3, len: f32| rustudio_engine::env_probe::world_ray(doc, scene, o, d, len);
+                self.env_probe.update(self.cam.pos, self.cam.forward(), dt, now, revision, &ray)
+            });
+            let vp_render = rustudio_core::bench::scope("vp_render");
+            let no_world_gui_or_fx = self.gui.world_batches.is_empty()
+                && self.effects.drawn().is_none_or(|f| f.draws.is_empty());
             match (self.renderer.as_mut(), self.render_state.as_ref()) {
-            (Some(r), Some(rs)) => {
-                r.defer_postfx = !no_world_gui_or_fx;
-                r.render(
-                rs,
-                size,
-                &Frame {
-                    globals,
-                    postfx,
-                    quality,
-                    cull_view_proj: self.cam.view_proj(rrect),
-                    fov_y: self.cam.fov_deg.to_radians(),
-                    lights: &lights,
-                    shadows,
-                    sun_cascades,
-                    overlay,
-                    lines: &lines,
-                    sky: self.cam.ortho.is_none(),
-                    water: rustudio_render::water::WaterLook {
-                        time: std::env::var("RUSTUDIO_CAPTURE_WATER_TIME").ok().and_then(|s| s.parse().ok()).unwrap_or_else(|| rustudio_core::sim_clock::since(started).as_secs_f32()),
-                        ..self.water_waves
+                (Some(r), Some(rs)) => {
+                    r.defer_postfx = !no_world_gui_or_fx;
+                    r.render(
+                    rs,
+                    size,
+                    &Frame {
+                        globals,
+                        postfx,
+                        quality,
+                        cull_view_proj: self.cam.view_proj(rrect),
+                        fov_y: self.cam.fov_deg.to_radians(),
+                        lights: &lights,
+                        shadows,
+                        sun_cascades,
+                        overlay,
+                        lines: &lines,
+                        sky: self.cam.ortho.is_none(),
+                        water: rustudio_render::water::WaterLook {
+                            time: std::env::var("RUSTUDIO_CAPTURE_WATER_TIME").ok().and_then(|s| s.parse().ok()).unwrap_or_else(|| rustudio_core::sim_clock::since(started).as_secs_f32()),
+                            ..self.water_waves
+                        },
+                        clouds: quality.is_none_or(|p| p.clouds())
+                            .then(|| rustudio_render::clouds::look(&self.doc)).flatten(),
+                        probe,
                     },
-                    clouds: quality.is_none_or(|p| p.clouds())
-                        .then(|| rustudio_render::clouds::look(&self.doc)).flatten(),
-                    probe,
+                )
                 },
-            )
-            },
-            _ => None,
-        }
+                _ => None,
+            }
         };
-        drop(vp_render);
         // Remember the world state the fresh texture depicts, so a later UI-only
         // animation frame can tell whether it is still safe to reuse it.
         if cached_drag_tex.is_none() && tex.is_some() {
@@ -2656,15 +2725,15 @@ impl Game {
         }
 
         // Wireframe text: monospace, baseline-left on the point (Studio).
-        for (p, text, size, c) in wire_texts {
-            if let Some(at) = self.cam.project(rect, p) {
+        for (p, text, size, c) in &self.wire_cache.texts {
+            if let Some(at) = self.cam.project(rect, *p) {
                 let col = Color32::from_rgba_unmultiplied(
                     (c[0].clamp(0.0, 1.0) * 255.0) as u8,
                     (c[1].clamp(0.0, 1.0) * 255.0) as u8,
                     (c[2].clamp(0.0, 1.0) * 255.0) as u8,
                     (c[3] * 255.0) as u8,
                 );
-                painter.text(at, egui::Align2::LEFT_BOTTOM, text, egui::FontId::monospace(size), col);
+                painter.text(at, egui::Align2::LEFT_BOTTOM, text.clone(), egui::FontId::monospace(*size), col);
             }
         }
 
@@ -4774,4 +4843,44 @@ fn draw_device_emulator_chrome(
         bar_took = true;
     }
     bar_took
+}
+
+#[cfg(test)]
+mod wire_cache_tests {
+    use super::WireCache;
+    use rbx_dom_weak::{InstanceBuilder, WeakDom};
+    use rustudio_core::doc::Document;
+
+    fn doc(name: &str) -> Document {
+        Document::from_play_dom(WeakDom::new(InstanceBuilder::new("DataModel")), name.into())
+    }
+
+    /// A3: the geometry is a pure function of the document and the wireframe
+    /// registry, so a still viewport must not rebuild (and re-clone) it.
+    #[test]
+    fn the_wire_cache_rebuilds_only_when_its_inputs_change() {
+        let d = doc("wire-cache");
+        let mut c = WireCache::default();
+        c.refresh(&d);
+        assert_eq!(c.builds(), 1);
+        for _ in 0..120 {
+            c.refresh(&d);
+        }
+        assert_eq!(c.builds(), 1, "a still document rebuilt the wireframes");
+        assert!(c.lines.is_empty() && c.texts.is_empty(), "this place has no wireframes");
+    }
+
+    /// Two freshly opened places can sit at the same journal position: the
+    /// document id has to be part of the key or the cache survives the switch.
+    #[test]
+    fn switching_documents_invalidates_the_cache() {
+        let a = doc("wire-a");
+        let b = doc("wire-b");
+        let mut c = WireCache::default();
+        c.refresh(&a);
+        c.refresh(&a);
+        assert_eq!(c.builds(), 1);
+        c.refresh(&b);
+        assert_eq!(c.builds(), 2, "the cache survived a document switch");
+    }
 }
