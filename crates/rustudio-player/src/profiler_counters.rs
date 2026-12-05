@@ -92,6 +92,9 @@ pub fn sample(game: &Game) {
     counter("3D pixel budget", Cat::Render, game.adaptive_scale.budget_px() as f64);
     counter("3D resolution exhausted", Cat::Render, f64::from(u8::from(game.adaptive_scale.exhausted())));
     counter("3D gpu timing armed", Cat::Render, f64::from(u8::from(game.adaptive_scale.wants_gpu())));
+    // I6: down-shifts solved from two measured resolutions instead of crawled to
+    // in 8 % steps. On the heavy grass place this should read 1-2, not 0.
+    counter("3D resolution solves", Cat::Render, f64::from(game.adaptive_scale.solves()));
     // G5/A4: how much of the grid pass survives the camera-aware build, and how
     // often the two geometry caches actually had to rebuild.
     counter("Grid lines drawn", Cat::Render, (game.grid_cache.len() / 2) as f64);

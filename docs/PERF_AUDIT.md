@@ -752,6 +752,107 @@ frame, así que la caché nunca acertaría. Riesgo alto, ganancia baja: no.
 
 ---
 
+## 8. I6 — la rampa: por qué RForge abre a 27 fps y sube recién después
+
+El usuario comparó el **mismo lugar pesado** (pasto por defecto) en rustudio y en
+RForge, mismo teléfono (Adreno 619), cámaras distintas:
+
+| | rustudio | RForge |
+|---|---|---|
+| fps | 26.8 (inst 27.6, 1 % low 25.1) | **60.2** (inst 66.9, 1 % low 50.5) |
+| Frame / CPU | 37.25 ms / 10.43 ms | **16.61 ms / 5.73 ms** |
+| GPU | N/A (driver sin timestamps) | 13.65 ms |
+| 3D Scale | 100 % (2146×677) | **50 % (1127×340)** |
+| RAM | 441.4 MB | **341.5 MB** |
+
+Y la observación que motivó este punto: *"RForge abre a 25–27 fps y sube a 60–70
+cuando muevo o giro la cámara; rustudio se queda plano"*.
+
+**No es el movimiento.** Es la rampa del gobernador, y tardaba ~21 s. El usuario
+empezó a moverse durante esa rampa, así que lo vio subir "al moverse".
+
+### La causa, medida
+
+Con las dos capturas se ajusta el costo del lugar:
+`gpu(px) = 4.93 + 22.76 ms/Mpx`, `frame = gpu + 3 ms` (present/compose),
+CPU 5.73 ms constante. A 1.453 Mpx da 41 ms → 24.4 fps, que es el "abre a 25–27".
+Para 60 fps hacen falta 386 000 px, o sea escala **0.514**.
+
+Bajar de 1.0 a 0.514 en pasos de 8 % son **8 pasos**, y cada paso cuesta
+45 (settle) + 32 (historia) + 20 (sobre objetivo) = **97 frames**. A 27 fps eso
+son ~21 s. Simulado con el controlador real (`target/sim_ramp.py`):
+
+| Paso | t | escala | fps |
+|---|---|---|---|
+| abrir | 0 s | 1.000 | 24.4 |
+| 1 | 4.0 s | 0.920 | 27.8 |
+| 2 | 7.5 s | 0.846 | 31.6 |
+| … | … | … | … |
+| 8 | **21.5 s** | **0.513** | **60.1** |
+
+Los "65–70 de a veces" son la banda muerta: 13–17.33 ms deja quieto cualquier
+cosa entre 58 y 77 fps, y con vsync apagado (Uncapped es el default en Android)
+puede pasar de 60. Al girar hacia menos pasto, el costo baja y los fps suben.
+
+### El arreglo
+
+Dos mediciones a distinto número de píxeles **precian un píxel**, así que el
+gobernador puede resolver la escala en vez de buscarla. Se ajustan dos modelos
+afines y se toma la **respuesta menos agresiva** (ver `docs/MECHANICS.md`):
+
+- el **span de GPU**, que un tope de presentación nunca recorta, menos el
+  overhead no-GPU medido en el momento;
+- el **intervalo de frame**, que absorbe un overhead que sí crece con los
+  píxeles, pero que un tope puede aplanar en una pendiente falsa.
+
+Cada uno se equivoca en el sentido opuesto, así que quedarse con el mayor número
+de píxeles implica que ninguno puede recortar más de lo que el otro cree
+necesario. Esa es toda la garantía de calidad.
+
+| Escenario | Antes | Con I6 |
+|---|---|---|
+| Lugar pesado de pasto | 8 pasos, 58 fps a los **21.5 s**, escala 0.5132 | **2 pasos**, 58 fps a los **7.5 s**, escala **0.5140** |
+| Lugar liviano que ya da 60 | no se toca | no se toca |
+| CPU-bound (Luau/física) | no se toca | no se toca |
+| Driver sin timestamps | igual | **idéntico** |
+| GPU plano (los píxeles no son el costo) | pasos de 8 % | **idéntico**, 0 solves |
+| Tope de presentación a 30 Hz | 0.5132 | 0.5140, 58 fps a los 8.3 s |
+| Overhead proporcional a píxeles (hostil) | 0.5132 | **0.5273** (no recorta de más) |
+| GPU débil, escena brutal | 13 pasos hasta 0.35 | **3 pasos** al mismo 0.35 |
+
+Nada de esto es específico de un lugar ni del pasto: es el mismo controlador en
+cualquier escena. Un visor que ya sostiene el objetivo nunca entra al estimador.
+
+### Verificación
+
+- `crates/rustudio-render/src/quality.rs`, módulo `tests::ramp`: **13 pruebas**
+  que manejan *curvas de costo*, no tiempos constantes (una curva plana tiene
+  pendiente cero y no ejercita el estimador).
+- Cada aserción se validó antes contra `target/sim_i6.py`, que transcribe
+  `observe()` completo — **45 checks, 0 fallos**.
+- Las pruebas de calidad **existentes** se transcribieron también
+  (`target/sim_i6_regress.py`): **63 aserciones, 0 fallos**, y `solves == 0` en
+  todas, o sea el estimador es inerte donde no hay pendiente que medir.
+- Paso de CI nuevo: *Adaptive resolution ramp unit tests*, con la guarda de
+  "0 passed".
+- Contador nuevo: `3D resolution solves`. En el lugar pesado debe leer 1–2, no 0.
+- **Pendiente**: la captura before/after en el teléfono (regla de 5 puntos de
+  §3). Estos números son del modelo ajustado a las capturas, no del dispositivo.
+
+### Lo que deliberadamente no se hizo
+
+- **No se tocó el pasto.** En el preset Custom (default de Android) el pasto
+  está siempre en Full, y eso es lo que hace caro este lugar; reducirlo sería un
+  cambio de fidelidad visible y específico de un contenido. El usuario pidió
+  ajustes generales.
+- **No se persistió el presupuesto aprendido entre sesiones.** El número
+  aprendido es una propiedad de *esta escena*, no del dispositivo: reusarlo al
+  abrir un lugar liviano lo abriría borroso, y la subida es lenta a propósito
+  (~4 s por paso de 4 %), así que tardaría ~30 s en recuperar la nitidez. Con la
+  rampa resuelta, volver a medir cuesta 7.5 s y siempre es correcto.
+
+---
+
 ## Orden recomendado
 
 1. ~~**Bug de ventanas flotantes** (§1)~~ — **hecho**, mergeado en el PR #12.
@@ -763,11 +864,13 @@ frame, así que la caché nunca acertaría. Riesgo alto, ganancia baja: no.
    resolución primero / detalle después, y el presupuesto de píxeles aprendido.
 6. ~~**G5 + A1–A4**~~ — **hecho** en esta rama (§7): la rejilla se construye para
    la cámara, y el trabajo por frame que nadie lee ya no se hace.
-7. **A5** — batches de GUI por frame (queda el único punto de A).
-8. **C1–C2** — UI/egui (ganancia media).
-9. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
-10. **D1–D2** — Luau (verificación).
-11. **F** — 32-bit: `docs/ANDROID-32BIT.md` §0 dice qué dispositivos quedan
+7. ~~**I6 (la rampa)**~~ — **hecho** en esta rama (§8): la escala se resuelve con
+   dos mediciones en vez de buscarse en ocho pasos de 8 %.
+8. **A5** — batches de GUI por frame (queda el único punto de A).
+9. **C1–C2** — UI/egui (ganancia media).
+10. **B1–B3** — escenas grandes (alta ganancia, requiere más cuidado).
+11. **D1–D2** — Luau (verificación).
+12. **F** — 32-bit: `docs/ANDROID-32BIT.md` §0 dice qué dispositivos quedan
     afuera (Android Go de 32 bits y hardware pre-2016) y por qué va después.
 
 G va primero porque la medición del usuario muestra que el cuello de botella es

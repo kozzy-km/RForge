@@ -1324,6 +1324,24 @@ pub const RES_STALL_FRAMES: u16 = 150;
 /// Without GPU evidence, only intervals that look like a rendering cadence are
 /// samples. An edit viewport that slept 300 ms is not a 3 fps viewport.
 pub const RES_NO_GPU_MAX_MS: f32 = 100.0;
+/// I6: how many recent (`pixels`, GPU span, frame interval) measurements are
+/// kept to price a pixel. The fit itself only ever uses two of them; four leaves
+/// room to re-fit after a resize without remembering a long-gone scene.
+pub const RES_FIT_POINTS: usize = 4;
+/// I6: two measurements must differ by at least this fraction of the larger
+/// pixel count before the slope between them means anything. Closer than that
+/// and the subtraction is dominated by frame-to-frame jitter, not by pixels.
+pub const RES_FIT_SPREAD: f32 = 0.05;
+/// I6: the most a single estimate may cut the linear scale. The estimate is
+/// measured rather than guessed, but one halving per decision keeps a bad
+/// window from plunging the preview. A device that genuinely needs less says so
+/// again in the next window, ~2 s later.
+pub const RES_FIT_MAX_CUT: f32 = 0.5;
+/// I6: GPU spans required in the window before an estimate is allowed at all.
+/// The queries are only armed once there is a decision to make (`wants_gpu`),
+/// so a full 32-frame window of spans never exists at the decision point; half
+/// of it is both reachable and enough to average out a driver's jitter.
+pub const RES_FIT_MIN_SAMPLES: usize = 16;
 /// I4: the smallest gap between two detail steps, in frames (~0.5 s at 60 fps).
 /// The normal path is already spaced by `down_delay` / `up_delay` (100 / 150);
 /// this constrains the *fast* path, which used to be able to fire every five
