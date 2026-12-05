@@ -95,6 +95,9 @@ pub fn sample(game: &Game) {
     // I6: down-shifts solved from two measured resolutions instead of crawled to
     // in 8 % steps. On the heavy grass place this should read 1-2, not 0.
     counter("3D resolution solves", Cat::Render, f64::from(game.adaptive_scale.solves()));
+    // H2: climbs solved from measurement. Non-zero means the viewport took back
+    // resolution it had been holding while already above the frame-rate target.
+    counter("3D resolution up-solves", Cat::Render, f64::from(game.adaptive_scale.up_solves()));
     // G5/A4: how much of the grid pass survives the camera-aware build, and how
     // often the two geometry caches actually had to rebuild.
     counter("Grid lines drawn", Cat::Render, (game.grid_cache.len() / 2) as f64);

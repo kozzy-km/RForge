@@ -413,6 +413,28 @@ person's own resolution again. Values in `mech.rs`, logic in
 | Minimum separation between two measurements | 5 % of the larger pixel count | estimated: closer than that and the subtraction is frame-to-frame jitter, not the cost of a pixel |
 | Most one solve may cut | 0.5 linear (one halving) | estimated: bounds a bad window; a device that needs less says so again in the next window |
 | GPU spans required before solving | 16 (half the window) | estimated: the queries are only armed once there is a decision (`wants_gpu`), so a full 32-frame window of spans never exists at the decision point |
+| Upward solve aims at | 15.833 ms (95 % of the target) | estimated: below `RES_TARGET_MS`, where a downward solve lands, so the two directions cannot ping-pong; ~9 % margin under the over-target band |
+| Soft-headroom frames before climbing | 150 (~2.5 s) | estimated: the same evidence the existing climb asks for |
+| Most one upward solve may grow | 1.25 linear | estimated: bounds the overshoot if the measured slope was optimistic |
+| Chrome height grid | 16 points, rounded up | estimated: each ribbon tab's row has a different natural height, and a one-pixel viewport resize makes `ensure_target` rebuild every scene texture and bind group. Rounding the **chrome** collapses near-equal tabs; the render target is never rounded, so the 3D image is not resampled |
+
+#### Handing pixels back (H2)
+
+The dead band's lower edge is 78 % of the target (~77 fps), so a viewport that
+landed anywhere between **60 and 77 fps could never climb**: it had real headroom
+against the 60 fps target but not enough to satisfy the old trigger. The measured
+case was 71.3 fps at 53 % scale with 2.65 ms (16 %) of the budget unused, and it
+stayed there indefinitely.
+
+A third branch handles that window. It uses the same two measured points and the
+same pair of affine fits as the downward solve, but aims at 95 % of the target and
+keeps the **smaller** pixel count of the two answers — downward the rule is "never
+cut deeper than the other model thinks is needed", upward it is "never grow past
+what the other model thinks is safe".
+
+The aim point is deliberately **below** where a downward solve lands, so a shrink
+can never immediately re-trigger a climb. On the captured state this recovers
+53 % → 62 % scale (**+37 % pixels**) and still holds 60.4 fps.
 
 #### Solving the ramp instead of crawling it (I6)
 

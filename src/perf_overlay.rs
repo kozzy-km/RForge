@@ -6,9 +6,11 @@
 //!   `gpu_timing::last_scene_ms()` *consumes* the query result, so the 3D
 //!   viewport reads it once and hands it on through `Game::gpu_sample`; the
 //!   overlay must not query it again or it would always see `None`. When the
-//!   driver has no timestamp queries, or the adaptive governor has not armed
-//!   them because there is no decision to make, it displays
-//!   `"N/A (driver unsupported)"` and never fabricates numbers.
+//!   driver has no timestamp queries it displays `"N/A (driver unsupported)"`;
+//!   when the adaptive governor has simply not armed them because there is no
+//!   decision to make (I2) it says `"N/A (not measured)"` instead. H1: those are
+//!   different facts, and conflating them made a healthy phone look like flaky
+//!   hardware. It never fabricates numbers.
 //! - Memory usage (RSS MB) is sampled at most once per second from
 //!   `/proc/self/statm` on Linux/Android and displays `None` (`"N/A"`) if
 //!   unavailable.
@@ -17,6 +19,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use egui::{Color32, FontId, RichText, Stroke};
+use rustudio_render::gpu_timing::SceneTiming;
 
 /// Default ring buffer capacity (120 frames ≈ 2 seconds at 60 FPS).
 pub const DEFAULT_HISTORY_LEN: usize = 120;
@@ -26,6 +29,11 @@ pub const MIN_SAMPLES_FOR_LOW_FPS: usize = 10;
 
 /// Text shown when GPU timestamp queries are unavailable from the driver.
 pub const GPU_UNSUPPORTED_LABEL: &str = "N/A (driver unsupported)";
+/// H1: the driver can time, but nothing asked it to this frame. This is the
+/// *healthy* case — the governor only arms the queries when there is a decision.
+pub const GPU_IDLE_LABEL: &str = "N/A (not measured)";
+/// H1: armed, and the readback has not landed yet.
+pub const GPU_PENDING_LABEL: &str = "N/A (measuring)";
 
 /// Interval between `/proc/self/statm` RSS reads.
 const MEM_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -52,6 +60,8 @@ pub struct PerfMetrics {
     adapter_name: String,
     rss_mb: Option<f32>,
     last_mem_sample: Option<Instant>,
+    /// H1: why the latest frames have no GPU sample.
+    gpu_timing: SceneTiming,
 }
 
 impl Default for PerfMetrics {
@@ -72,6 +82,7 @@ impl PerfMetrics {
             adapter_name: String::new(),
             rss_mb: None,
             last_mem_sample: None,
+            gpu_timing: SceneTiming::NotRequested,
         }
     }
 
@@ -108,6 +119,17 @@ impl PerfMetrics {
             self.render_scale = scale;
         }
         self.render_target_px = [width, height];
+    }
+
+    /// H1: why the latest frames carry no GPU sample. Set by the viewport every
+    /// frame from `gpu_timing::scene_timing()`.
+    pub fn set_gpu_timing(&mut self, timing: SceneTiming) {
+        self.gpu_timing = timing;
+    }
+
+    /// Which reason the HUD would print if there is no sample.
+    pub fn gpu_timing(&self) -> SceneTiming {
+        self.gpu_timing
     }
 
     /// Sets the active graphics backend label (e.g. `"Vulkan"`, `"GL"`) and GPU adapter name.
@@ -220,10 +242,14 @@ impl PerfMetrics {
 }
 
 /// Formats an optional real GPU frame time. Never fabricates a value when `None`.
-pub fn format_gpu_ms(gpu_ms: Option<f32>) -> String {
+pub fn format_gpu_ms(gpu_ms: Option<f32>, timing: SceneTiming) -> String {
     match gpu_ms {
         Some(ms) if ms.is_finite() && ms >= 0.0 => format!("{ms:.2} ms"),
-        _ => GPU_UNSUPPORTED_LABEL.to_string(),
+        _ => match timing {
+            SceneTiming::Unsupported => GPU_UNSUPPORTED_LABEL.to_string(),
+            SceneTiming::NotRequested => GPU_IDLE_LABEL.to_string(),
+            SceneTiming::Pending => GPU_PENDING_LABEL.to_string(),
+        },
     }
 }
 
@@ -291,6 +317,12 @@ impl PerfOverlay {
         self.metrics.set_gpu_info(backend, adapter_name);
     }
 
+    /// H1: record why this frame has no GPU sample, so the HUD can tell a
+    /// deliberately disarmed query from a driver that cannot time at all.
+    pub fn set_gpu_timing(&mut self, timing: SceneTiming) {
+        self.metrics.set_gpu_timing(timing);
+    }
+
     pub fn set_gpu_info_from_wgpu(&mut self, info: &egui_wgpu::wgpu::AdapterInfo) {
         self.metrics.set_gpu_info_from_wgpu(info);
     }
@@ -321,7 +353,7 @@ impl PerfOverlay {
         };
         let frame_ms = self.metrics.avg_frame_ms();
         let cpu_ms = self.metrics.avg_cpu_ms();
-        let gpu_str = format_gpu_ms(self.metrics.avg_gpu_ms());
+        let gpu_str = format_gpu_ms(self.metrics.avg_gpu_ms(), self.metrics.gpu_timing());
         let scale_str = format_render_scale(
             self.metrics.render_scale(),
             self.metrics.render_target_px(),
@@ -445,6 +477,39 @@ mod tests {
         assert!((m.one_percent_low_fps().unwrap() - 20.0).abs() < 1e-3);
     }
 
+    /// H1: the three reasons there is no GPU sample must read differently. The
+    /// user's own captures showed the same Adreno 619 printing 13.66 ms in one
+    /// frame and "driver unsupported" in the next, because I2 had disarmed the
+    /// queries once the viewport held its target.
+    #[test]
+    fn a_disarmed_query_is_not_called_unsupported() {
+        assert_eq!(format_gpu_ms(None, SceneTiming::Unsupported), GPU_UNSUPPORTED_LABEL);
+        assert_eq!(format_gpu_ms(None, SceneTiming::NotRequested), GPU_IDLE_LABEL);
+        assert_eq!(format_gpu_ms(None, SceneTiming::Pending), GPU_PENDING_LABEL);
+        // Three distinct strings: the whole point is that they are not one label.
+        assert_ne!(GPU_IDLE_LABEL, GPU_UNSUPPORTED_LABEL);
+        assert_ne!(GPU_PENDING_LABEL, GPU_UNSUPPORTED_LABEL);
+        assert_ne!(GPU_IDLE_LABEL, GPU_PENDING_LABEL);
+        // A real sample always wins, whatever the timing state says.
+        for t in [SceneTiming::Unsupported, SceneTiming::NotRequested, SceneTiming::Pending] {
+            assert_eq!(format_gpu_ms(Some(13.66), t), "13.66 ms");
+        }
+        // An invalid sample is not a number either, and must still get a label.
+        assert_eq!(format_gpu_ms(Some(f32::NAN), SceneTiming::NotRequested), GPU_IDLE_LABEL);
+    }
+
+    #[test]
+    fn the_overlay_carries_the_reason_it_was_given() {
+        let mut o = PerfOverlay::new();
+        // Nothing reported yet: honest default is "not measured", not a claim
+        // about the driver.
+        assert_eq!(o.metrics.gpu_timing(), SceneTiming::NotRequested);
+        o.set_gpu_timing(SceneTiming::Unsupported);
+        assert_eq!(o.metrics.gpu_timing(), SceneTiming::Unsupported);
+        o.set_gpu_timing(SceneTiming::Pending);
+        assert_eq!(o.metrics.gpu_timing(), SceneTiming::Pending);
+    }
+
     #[test]
     fn gpu_none_is_never_fabricated() {
         let mut overlay = PerfOverlay::new();
@@ -453,15 +518,21 @@ mod tests {
         }
         assert_eq!(overlay.metrics.avg_gpu_ms(), None);
         assert_eq!(overlay.metrics.last_gpu_ms(), None);
-        assert_eq!(format_gpu_ms(overlay.metrics.avg_gpu_ms()), GPU_UNSUPPORTED_LABEL);
-        assert_eq!(format_gpu_ms(None), "N/A (driver unsupported)");
+        assert_eq!(
+            format_gpu_ms(overlay.metrics.avg_gpu_ms(), SceneTiming::Unsupported),
+            GPU_UNSUPPORTED_LABEL
+        );
+        assert_eq!(format_gpu_ms(None, SceneTiming::Unsupported), "N/A (driver unsupported)");
 
         // When real GPU timings arrive, they are averaged accurately.
         overlay.record_frame(16.0, 4.5, Some(6.0));
         overlay.record_frame(16.0, 4.5, Some(8.0));
         assert!((overlay.metrics.avg_gpu_ms().unwrap() - 7.0).abs() < 1e-4);
         assert_eq!(overlay.metrics.last_gpu_ms(), Some(8.0));
-        assert_eq!(format_gpu_ms(overlay.metrics.avg_gpu_ms()), "7.00 ms");
+        assert_eq!(
+            format_gpu_ms(overlay.metrics.avg_gpu_ms(), SceneTiming::Pending),
+            "7.00 ms"
+        );
     }
 
     #[test]

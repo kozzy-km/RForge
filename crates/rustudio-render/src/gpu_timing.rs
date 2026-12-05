@@ -63,6 +63,35 @@ pub fn features(adapter: wgpu::Features) -> wgpu::Features {
     adapter & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
 }
 
+/// Why there is no GPU scene sample to show.
+///
+/// H1: these are three different facts and the HUD used to print one label for
+/// all of them. I2 disarms the timestamp queries whenever the viewport holds
+/// its target, so a *healthy* phone reported "driver unsupported" — the same
+/// phone that showed a real span seconds earlier when it was struggling. That
+/// reads as flaky hardware when it is the governor doing its job.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SceneTiming {
+    /// The adapter cannot time inside encoders. No number will ever arrive.
+    Unsupported,
+    /// Timestamps work, but nothing asked for them this frame (I2).
+    NotRequested,
+    /// Armed; the readback has not landed yet.
+    Pending,
+}
+
+/// Which of the three reasons applies right now. Cheap: two atomics and a
+/// `OnceLock`, no device access.
+pub fn scene_timing() -> SceneTiming {
+    if UNSUPPORTED.get().is_some() {
+        SceneTiming::Unsupported
+    } else if !on() {
+        SceneTiming::NotRequested
+    } else {
+        SceneTiming::Pending
+    }
+}
+
 pub fn last_scene_ms() -> Option<f32> {
     if !on() {
         return None;
