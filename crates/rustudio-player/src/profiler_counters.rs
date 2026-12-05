@@ -87,6 +87,11 @@ pub fn sample(game: &Game) {
     // rate by trimming pixels. Read it next to `render items` / `vp_render`.
     counter("3D adaptive scale", Cat::Render, game.adaptive_scale.factor() as f64);
     counter("3D adaptive floor", Cat::Render, game.adaptive_scale.floor() as f64);
+    // I5: the pixel budget this device was measured to afford, and whether the
+    // detail profile is currently allowed to fall (resolution exhausted).
+    counter("3D pixel budget", Cat::Render, game.adaptive_scale.budget_px() as f64);
+    counter("3D resolution exhausted", Cat::Render, f64::from(u8::from(game.adaptive_scale.exhausted())));
+    counter("3D gpu timing armed", Cat::Render, f64::from(u8::from(game.adaptive_scale.wants_gpu())));
     counter(
         "3D target pixels",
         Cat::Render,

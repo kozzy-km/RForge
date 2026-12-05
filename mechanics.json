@@ -2418,6 +2418,137 @@
    "group": "terrain",
    "value": "surfaces over the camera only (normal y >= 0.5, seen from below)",
    "source": "offline Studio: terrain Place A (surface drawn) and Place B F4 (no water walls)"
+  },
+  {
+   "name": "adaptive resolution frame target",
+   "group": "performance governor",
+   "value": 16.666667,
+   "unit": "ms",
+   "source": "person's request: ~60 fps at any viewport size on Android"
+  },
+  {
+   "name": "adaptive resolution over-target band",
+   "group": "performance governor",
+   "value": 17.333333,
+   "unit": "ms",
+   "source": "estimated: 4 % over the target, so vsync jitter is not a decision",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution headroom band",
+   "group": "performance governor",
+   "value": 13.0,
+   "unit": "ms",
+   "source": "estimated: 22 % under the target; the gap to the over band is the dead band",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution floor (capable GPU)",
+   "group": "performance governor",
+   "value": 0.5,
+   "unit": "linear scale",
+   "source": "person's discretion, per device class: 4x fewer pixels is where the preview suffers more than the frame rate"
+  },
+  {
+   "name": "adaptive resolution floor (weak GPU)",
+   "group": "performance governor",
+   "value": 0.35,
+   "unit": "linear scale",
+   "source": "the PowerVR pixel cap's existing floor; reached only by stepping down while still over target (GpuCaps::weak_reason)"
+  },
+  {
+   "name": "adaptive resolution ceiling",
+   "group": "performance governor",
+   "value": 1.0,
+   "unit": "linear scale",
+   "source": "the person's own 3D resolution setting is the ceiling; the governor never renders above it"
+  },
+  {
+   "name": "adaptive resolution down step",
+   "group": "performance governor",
+   "value": 0.92,
+   "unit": "multiplier",
+   "source": "estimated: shrink faster than grow so a dip is caught quickly",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution up step",
+   "group": "performance governor",
+   "value": 1.04,
+   "unit": "multiplier",
+   "source": "estimated: giving pixels back is the risky direction",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution settle frames",
+   "group": "performance governor",
+   "value": 45,
+   "unit": "frames",
+   "source": "estimated: ensure_target reallocates scene textures and bind groups; those frames measure the reallocation",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution over-target frames",
+   "group": "performance governor",
+   "value": 20,
+   "unit": "frames",
+   "source": "estimated ~0.3 s at 60 fps before shrinking",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution headroom frames",
+   "group": "performance governor",
+   "value": 150,
+   "unit": "frames",
+   "source": "estimated ~2.5 s before growing back",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution minimum pixels",
+   "group": "performance governor",
+   "value": 200000,
+   "unit": "px",
+   "source": "estimated: below this there is nothing worth reclaiming",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution scene-cost drift ratio",
+   "group": "performance governor",
+   "value": 1.5,
+   "unit": "ratio",
+   "source": "estimated: drawn_instances moves with the camera, so only a sustained 1.5x drift discards the evidence window (it never guesses a scale)",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution stall frames",
+   "group": "performance governor",
+   "value": 150,
+   "unit": "frames",
+   "source": "estimated: over target this long without moving means this knob cannot help (no timestamp queries), so detail takes over",
+   "estimated": true
+  },
+  {
+   "name": "adaptive resolution max interval without GPU evidence",
+   "group": "performance governor",
+   "value": 100.0,
+   "unit": "ms",
+   "source": "the idle Edit viewport repaints every 300 ms (src/app.rs); a slept interval is not a 3 fps viewport"
+  },
+  {
+   "name": "detail minimum step gap",
+   "group": "performance governor",
+   "value": 30,
+   "unit": "frames",
+   "source": "estimated ~0.5 s: bounds the fast path, which could otherwise fire every 5 frames and reallocate shadow/bloom targets mid-animation",
+   "estimated": true
+  },
+  {
+   "name": "detail chrome settling frames",
+   "group": "performance governor",
+   "value": 30,
+   "unit": "frames",
+   "source": "estimated: frames discarded after a ribbon/panel animation stops; the first calm frame snaps the render target to its real size",
+   "estimated": true
   }
  ]
 }

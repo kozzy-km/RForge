@@ -1,6 +1,12 @@
 //! Frame-time driven viewport quality: Studio's automatic graphics level as
 //! observed on Windows, mapped to this renderer's passes.
 
+use rustudio_core::mech::{
+    CHROME_SETTLE, COST_RATIO, MIN_STEP_GAP, RES_DOWN_STEP, RES_MAX, RES_MIN, RES_MIN_PX,
+    RES_MIN_WEAK, RES_NO_GPU_MAX_MS, RES_OVER_FRAMES, RES_OVER_MS, RES_SETTLE, RES_STALL_FRAMES,
+    RES_TARGET_MS, RES_UNDER_FRAMES, RES_UNDER_MS, RES_UP_STEP,
+};
+
 const MAX_LEVEL: u8 = 21;
 const START_LEVEL: u8 = 5;
 const HISTORY: usize = 32;
@@ -205,6 +211,15 @@ impl History {
 pub struct Automatic {
     level: u8,
     target: FrameTarget,
+    /// Resolution-first policy: detail may only fall when the resolution
+    /// governor has nothing left to give, and may only climb once the viewport
+    /// is back at native. Set by the caller each frame; both true by default.
+    allow_down: bool,
+    allow_up: bool,
+    /// Frames of evidence to discard (chrome was moving).
+    hold_for: u16,
+    /// Frames until another step is allowed at all.
+    step_gap: u16,
     times: History,
     averages: History,
     render_times: History,
@@ -235,6 +250,10 @@ impl Automatic {
         Self {
             level: if rustudio_core::rustudio_settings::weak_gpu() { WEAK_START_LEVEL } else { START_LEVEL },
             target,
+            allow_down: true,
+            allow_up: true,
+            hold_for: 0,
+            step_gap: 0,
             times: History::default(),
             averages: History::default(),
             render_times: History::default(),
@@ -245,6 +264,46 @@ impl Automatic {
             last_up: false,
             step_hill: [1.0; 21],
         }
+    }
+
+    /// Which directions the detail profile may move in this frame.
+    ///
+    /// The viewport calls this with `(resolution_exhausted, at_native)`: pixels
+    /// are the first knob and the last one back. They are continuous, cheap to
+    /// change and invisible in kind, while a detail step reallocates shadow and
+    /// bloom targets and switches effects off. Letting both act at once is what
+    /// walked a phone down to level 1 during ribbon animations.
+    pub fn gate(&mut self, allow_down: bool, allow_up: bool) {
+        self.allow_down = allow_down;
+        self.allow_up = allow_up;
+    }
+
+    /// Discard the next `frames` frames of evidence and everything gathered so
+    /// far. Used while the chrome is animating: those frames measure the
+    /// animation, not the world.
+    pub fn hold(&mut self, frames: u16) {
+        self.hold_for = self.hold_for.max(frames);
+        self.times = History::default();
+        self.averages = History::default();
+        self.render_times = History::default();
+        self.over_budget = 0;
+    }
+
+    /// The viewport's entry point: like [`Self::observe`], but a frame that did
+    /// not render the world is not evidence, and it arms a settling window so
+    /// the first frames after the motion stops are not evidence either.
+    pub fn observe_gated(&mut self, ms: f32, render_ms: Option<f32>, representative: bool) {
+        if !representative {
+            self.step_gap = self.step_gap.saturating_sub(1);
+            self.hold(CHROME_SETTLE);
+            return;
+        }
+        if self.hold_for > 0 {
+            self.hold_for -= 1;
+            self.step_gap = self.step_gap.saturating_sub(1);
+            return;
+        }
+        self.observe(ms, render_ms);
     }
 
     pub fn profile(&self) -> Profile {
@@ -274,6 +333,7 @@ impl Automatic {
         self.render_times.push(render_ms.unwrap_or(ms));
         self.up_delay = self.up_delay.saturating_sub(1);
         self.down_delay = self.down_delay.saturating_sub(1);
+        self.step_gap = self.step_gap.saturating_sub(1);
 
         let average = self.times.mean();
         self.averages.push(average);
@@ -281,7 +341,12 @@ impl Automatic {
         let targets = self.target.table();
         let render_average = self.render_times.mean();
         let render_bound = render_average > average * 0.625;
-        if self.level > 1 && average > self.target.fast_ms() && render_bound {
+        if self.level > 1
+            && self.allow_down
+            && self.step_gap == 0
+            && average > self.target.fast_ms()
+            && render_bound
+        {
             self.over_budget = self.over_budget.saturating_add(1);
             if self.over_budget == 5 {
                 self.step(false, true);
@@ -297,12 +362,16 @@ impl Automatic {
             return;
         }
         if self.down_delay == 0
+            && self.allow_down
+            && self.step_gap == 0
             && self.level > 1
             && average > targets[row] + 2.0
             && render_bound
         {
             self.step(false, false);
         } else if self.up_delay == 0
+            && self.allow_up
+            && self.step_gap == 0
             && self.level < MAX_LEVEL
             && render_average
                 < (targets[row + 1] * 0.8 - self.step_hill[row + 1]).max(self.target.up_floor())
@@ -326,6 +395,7 @@ impl Automatic {
         self.render_times = History::default();
         self.over_budget = 0;
         self.down_delay = 100;
+        self.step_gap = MIN_STEP_GAP;
         self.up_delay = if up { 150 } else { 150 * self.backoff };
         if self.level > 1 {
             if up == self.last_up || self.backoff >= 10 {
@@ -343,44 +413,9 @@ impl Automatic {
 }
 
 // ------------------------------------------------------- adaptive 3D resolution (G2)
-
-/// The frame rate the resolution governor aims at: 60 fps, the person's target.
-const RES_TARGET_MS: f32 = 1000.0 / 60.0;
-/// Above this the 3D target costs too much (a 4 % band over the target).
-const RES_OVER_MS: f32 = RES_TARGET_MS * 1.04;
-/// Below this there is real headroom to hand pixels back (22 % under it). The
-/// gap between the two is the dead band: a frame time inside it changes nothing.
-const RES_UNDER_MS: f32 = RES_TARGET_MS * 0.78;
-/// Linear-scale floor on a capable GPU. 0.5 is four times fewer pixels; past
-/// that the preview, not the frame rate, is what suffers, so the governor stops
-/// and leaves the rest to the detail profile above.
-const RES_MIN: f32 = 0.5;
-/// H2: the floor on a **weak** GPU — the class `GpuCaps::weak_reason` already
-/// identifies (software adapter, OpenGL ES backend, PowerVR, pre-Skylake Intel,
-/// downlevel limits). 0.35 is the same floor the PowerVR pixel cap has always
-/// used, so it is not a new guess.
-///
-/// "As little as possible, but enough": the governor steps down 8 % at a time
-/// and only keeps going while the frame is still over target, so a weak device
-/// that reaches 60 fps at 0.6 never comes near this. The deeper floor is
-/// headroom that is only spent when the shallow one proved insufficient.
-const RES_MIN_WEAK: f32 = 0.35;
-const RES_MAX: f32 = 1.0;
-/// Multiplicative steps: shrink faster than grow, so a dip is caught quickly
-/// and the climb back cannot oscillate against it.
-const RES_DOWN_STEP: f32 = 0.92;
-const RES_UP_STEP: f32 = 1.04;
-/// Frames ignored after a change or a resize: `ensure_target` reallocates the
-/// scene textures and bind groups, and those first frames measure the
-/// reallocation, not the workload.
-const RES_SETTLE: u16 = 45;
-/// Sustained over-target frames before shrinking (~0.3 s at 60 fps).
-const RES_OVER_FRAMES: u16 = 20;
-/// Sustained frames with headroom before growing back (~2.5 s). Deliberately
-/// much longer than the shrink: giving pixels back is the risky direction.
-const RES_UNDER_FRAMES: u16 = 150;
-/// Below this many pixels there is nothing worth reclaiming.
-const RES_MIN_PX: u32 = 200_000;
+//
+// Tuning lives in `rustudio_core::mech` (docs/MECHANICS.md, "Adaptive quality
+// governor"), imported above; this file is the control logic.
 
 /// Trades **pixels** for frame time, where `Automatic` above trades **detail**.
 ///
@@ -409,18 +444,56 @@ const RES_MIN_PX: u32 = 200_000;
 /// - Idle gaps, cached-texture frames and the frames right after a resize are
 ///   not samples: an edit viewport that slept until input arrived is not under
 ///   pressure.
+///
+/// ## Order of the two knobs (I1–I5)
+///
+/// Pixels are the first knob and the last one back: [`Self::exhausted`] tells
+/// [`Automatic`] when detail may fall, and [`Self::at_native`] when it may climb
+/// again. A detail step reallocates shadow tiles and the bloom pyramid, which is
+/// exactly the stutter this ordering removes.
+///
+/// The governor also *learns* the pixel count this device affords
+/// ([`Self::budget_px`]) under the scene on screen, so a viewport resize derives
+/// its scale immediately instead of searching for it over ~2 s of sag. A
+/// sustained change of scene complexity discards the evidence window
+/// (`cost_shifted`); it never guesses a scale, because the measured loop already
+/// prices the new scene into the budget.
 pub struct AdaptiveScale {
     enabled: bool,
     /// How far this device is allowed to go (see `RES_MIN` / `RES_MIN_WEAK`).
     floor: f32,
     factor: f32,
     times: History,
-    render_times: History,
+    /// GPU scene spans, when the driver gives them. Sparse: only collected
+    /// while `wants_gpu` says the governor needs the evidence (I2).
+    gpu_times: History,
+    /// CPU scene cost, the fallback evidence when there are no timestamps.
+    cpu_times: History,
     settle: u16,
     over: u16,
     under: u16,
     /// Pixel count of the target the samples describe.
     px: u32,
+    /// I5: pixels this device was measured to afford at the frame-rate target,
+    /// under the scene cost below. Carried across a viewport resize so
+    /// minimizing the panels does not cost two seconds of sag.
+    budget_px: f32,
+    /// The scene cost the current evidence window was gathered under. A drift
+    /// reference, *not* a divisor: see `cost_shifted`.
+    cost_ref: f32,
+    /// Slow average of the scene's own cost proxy (drawn instances).
+    cost: History,
+    /// Viewport pixels at scale 1.0, i.e. before this governor's multiplier.
+    native_px: u32,
+    /// The untrimmed size the budget was last applied against. Telling a real
+    /// resize from our own step is what keeps the budget from undoing a step:
+    /// after a step the *rendered* pixel count changes but the viewport did not.
+    native_px_seen: u32,
+    /// Latest CPU scene cost, for the no-timestamp fallback.
+    cpu_ms: f32,
+    /// Over-target frames with no movement, for `exhausted`.
+    stalled_for: u16,
+    stalled: bool,
 }
 
 impl Default for AdaptiveScale {
@@ -442,12 +515,62 @@ impl AdaptiveScale {
             floor: floor.clamp(RES_MIN_WEAK, RES_MAX),
             factor: RES_MAX,
             times: History::default(),
-            render_times: History::default(),
+            gpu_times: History::default(),
+            cpu_times: History::default(),
             settle: 0,
             over: 0,
             under: 0,
             px: 0,
+            budget_px: 0.0,
+            cost_ref: 0.0,
+            cost: History::default(),
+            native_px: 0,
+            native_px_seen: 0,
+            cpu_ms: 0.0,
+            stalled_for: 0,
+            stalled: false,
         }
+    }
+
+    /// Per-frame context the reduced [`Self::observe`] form does not carry:
+    /// the viewport's untrimmed pixel count, the scene's cost proxy (drawn
+    /// instances, 0 = unknown) and the scene's CPU cost. The viewport sets it
+    /// before observing; tests that omit it get the reactive-only behaviour.
+    pub fn set_context(&mut self, native_px: u32, scene_cost: f32, cpu_ms: f32) {
+        self.native_px = native_px;
+        self.cpu_ms = cpu_ms;
+        if scene_cost > 0.0 && scene_cost.is_finite() {
+            self.cost.push(scene_cost);
+        }
+    }
+
+    /// I2: whether the scene's GPU span is worth measuring this frame.
+    ///
+    /// Timestamp queries are not free: `gpu_timing::end_frame` resolves them
+    /// with a second `queue.submit`, maps a readback buffer and polls the
+    /// device. Paying that on every frame is a real cost on a mobile driver,
+    /// and it bought nothing while the viewport was already holding the target.
+    /// So the queries are armed only when there is a decision to make.
+    pub fn wants_gpu(&self) -> bool {
+        self.enabled && self.times.count >= 8 && self.times.mean() > RES_OVER_MS
+    }
+
+    /// Whether the resolution knob has nothing left to give, so the detail
+    /// profile may fall. True when it is off, pinned at the floor, or has been
+    /// unable to move while over target (`RES_STALL_FRAMES`).
+    pub fn exhausted(&self) -> bool {
+        !self.enabled || self.stalled || self.factor <= self.floor + 1e-3
+    }
+
+    /// Whether the viewport is at the user's own resolution, so detail may
+    /// climb back. Pixels are restored before effects are.
+    pub fn at_native(&self) -> bool {
+        self.factor >= RES_MAX - 1e-3
+    }
+
+    /// The learned pixel budget, for the profiler (0 = nothing learned yet).
+    pub fn budget_px(&self) -> f32 {
+        self.budget_px
     }
 
     /// The multiplier to apply to the 3D render scale (`RES_MIN..=1.0`).
@@ -486,6 +609,9 @@ impl AdaptiveScale {
             self.enabled = on;
             self.factor = RES_MAX;
             self.px = 0;
+            self.budget_px = 0.0;
+            self.cost_ref = 0.0;
+            self.cost = History::default();
             self.reset_window();
         }
     }
@@ -502,14 +628,37 @@ impl AdaptiveScale {
             self.factor = RES_MAX;
             return;
         }
-        // A different target size (panels minimized, window resized, or our own
-        // last step took effect) describes a different workload: start over.
-        if px != self.px {
-            self.px = px;
+        // A frame that did not render the world is not evidence, and it must
+        // also clear what we had: a ribbon animation is not a slow scene.
+        if !representative {
             self.reset_window();
             return;
         }
-        if !representative || !frame_ms.is_finite() || !(0.1..=500.0).contains(&frame_ms) {
+        // A different target size (panels minimized, window resized, or our own
+        // last step took effect) describes a different pixel count. I5: instead
+        // of starting the search again from scratch, carry the *pixel budget*
+        // this device was measured to afford across the change.
+        if px != self.px {
+            self.px = px;
+            // Only a change of the *viewport* re-derives the scale from the
+            // budget. Our own step also changes `px`, and re-deriving there
+            // would put the factor straight back where it came from.
+            if self.native_px != 0 && self.native_px != self.native_px_seen {
+                self.native_px_seen = self.native_px;
+                self.apply_budget();
+                self.stalled_for = 0;
+                self.stalled = false;
+            }
+            self.reset_window();
+            return;
+        }
+        if !frame_ms.is_finite() || !(0.1..=500.0).contains(&frame_ms) {
+            return;
+        }
+        // Without GPU spans, a long interval is only a sample if it looks like
+        // a rendering cadence: an edit viewport that slept until input arrived
+        // is idle, not struggling.
+        if render_ms.is_none() && self.gpu_times.count == 0 && frame_ms > RES_NO_GPU_MAX_MS {
             return;
         }
         if self.settle > 0 {
@@ -517,40 +666,141 @@ impl AdaptiveScale {
             return;
         }
         self.times.push(frame_ms);
-        self.render_times.push(render_ms.unwrap_or(frame_ms));
+        if let Some(gpu) = render_ms {
+            if gpu.is_finite() && gpu > 0.0 {
+                self.gpu_times.push(gpu);
+            }
+        }
+        if self.cpu_ms.is_finite() && self.cpu_ms > 0.0 {
+            self.cpu_times.push(self.cpu_ms);
+        }
         if self.times.count < HISTORY {
             return;
         }
+        // I5's scene-cost term: rare by construction (a sustained 1.5x drift).
+        // It does not guess a scale — it throws away evidence gathered under a
+        // different scene so the next decision is made on post-change frames.
+        if self.cost_shifted() {
+            self.reset_window();
+            return;
+        }
         let mean = self.times.mean();
-        let render_mean = self.render_times.mean();
+        // Real GPU spans when we have them; the scene's CPU cost otherwise.
+        // Never the frame interval itself: that would make every idle gap and
+        // every CPU-bound frame look render-bound.
+        let render_mean = if self.gpu_times.count > 0 {
+            self.gpu_times.mean()
+        } else if self.cpu_times.count > 0 {
+            self.cpu_times.mean()
+        } else {
+            0.0
+        };
         let render_bound = render_mean > mean * 0.625;
-        if mean > RES_OVER_MS && render_bound {
+        if mean > RES_OVER_MS {
             self.under = 0;
             self.over = self.over.saturating_add(1);
-            if self.over >= RES_OVER_FRAMES && self.factor > self.floor && self.px >= RES_MIN_PX {
+            let before = self.factor;
+            if render_bound
+                && self.over >= RES_OVER_FRAMES
+                && self.factor > self.floor
+                && self.px >= RES_MIN_PX
+            {
                 self.step(self.factor * RES_DOWN_STEP);
+            }
+            // I2's safety valve: over target for a long time without moving
+            // means this knob cannot help (no timestamp evidence, already at
+            // the floor, or too few pixels). Let detail take over.
+            if (self.factor - before).abs() < 1e-6 {
+                self.stalled_for = self.stalled_for.saturating_add(1);
+                if self.stalled_for >= RES_STALL_FRAMES {
+                    self.stalled = true;
+                }
             }
         } else if mean < RES_UNDER_MS {
             self.over = 0;
+            self.stalled_for = 0;
+            self.stalled = false;
             self.under = self.under.saturating_add(1);
+            self.learn_budget();
             if self.under >= RES_UNDER_FRAMES && self.factor < RES_MAX {
                 self.step(self.factor * RES_UP_STEP);
             }
         } else {
-            // Inside the dead band: neither direction has evidence.
+            // Inside the dead band: this pixel count demonstrably works.
             self.over = 0;
             self.under = 0;
+            self.stalled_for = 0;
+            self.stalled = false;
+            self.learn_budget();
         }
+    }
+
+    /// Record the current pixel count as what this device affords, together
+    /// with the scene cost it was achieved under. Only called when the frame
+    /// rate is at or above the target, so a struggling frame never teaches the
+    /// budget that its own inadequate resolution is fine.
+    fn learn_budget(&mut self) {
+        if self.px < RES_MIN_PX {
+            return;
+        }
+        self.budget_px = self.px as f32;
+        if self.cost_ref <= 0.0 && self.cost.count > 0 {
+            self.cost_ref = self.cost.mean();
+        }
+    }
+
+    /// I5: derive the scale from the learned budget instead of searching for it.
+    ///
+    /// A **resize** (minimizing Explorer/Properties, rotating the phone) does not
+    /// change how many pixels this device can afford, only how many the rect
+    /// asks for — so the new scale follows immediately rather than after ~2 s of
+    /// sag. The scene-cost term lives in `cost_shifted`.
+    fn apply_budget(&mut self) {
+        if self.budget_px <= 0.0 || self.native_px == 0 {
+            return;
+        }
+        let want = (self.budget_px / self.native_px as f32).sqrt();
+        self.factor = want.clamp(self.floor, RES_MAX);
+    }
+
+    /// Whether the scene got substantially heavier or lighter than the one the
+    /// current evidence describes, so that evidence should be dropped.
+    ///
+    /// Deliberately **not** a scale prediction. An earlier draft multiplied the
+    /// budget by `old_cost / new_cost`, which is wrong twice over: the measured
+    /// loop already prices the new scene into the budget, so the estimate
+    /// double-corrected; and because the budget is re-learned on every calm
+    /// frame, the reference chased the drift and the term never fired at all.
+    /// What a complexity change genuinely calls for is *fresh evidence*, and
+    /// that is all this does. The pixel budget stays complexity-aware because it
+    /// is learned under whatever scene is on screen.
+    fn cost_shifted(&mut self) -> bool {
+        if self.cost.count < HISTORY || self.cost_ref <= 0.0 {
+            return false;
+        }
+        let now = self.cost.mean();
+        if now <= 0.0 {
+            return false;
+        }
+        let ratio = self.cost_ref / now;
+        if ratio <= COST_RATIO && ratio >= 1.0 / COST_RATIO {
+            return false;
+        }
+        self.cost_ref = now;
+        true
     }
 
     fn step(&mut self, next: f32) {
         self.factor = next.clamp(self.floor, RES_MAX);
+        self.stalled_for = 0;
+        self.stalled = false;
         self.reset_window();
     }
 
     fn reset_window(&mut self) {
         self.times = History::default();
-        self.render_times = History::default();
+        self.gpu_times = History::default();
+        self.cpu_times = History::default();
         self.over = 0;
         self.under = 0;
         self.settle = RES_SETTLE;
@@ -1069,6 +1319,277 @@ mod tests {
             studio.observe(40.0, Some(38.0));
         }
         assert_eq!(studio.level, start, "Studio waits for its own 60 ms threshold");
+    }
+
+
+    // ------------------------------------- I1/I4: chrome animations are not evidence
+
+    /// The regression this block exists for: six clicks through the ribbon tabs,
+    /// each an 8-frame burst at ~28 fps. Under the 60 fps policy every burst used
+    /// to cost a detail level, walking the scene to level 1 and reallocating
+    /// shadow and bloom targets mid-animation.
+    #[test]
+    fn ribbon_animations_never_cost_a_detail_level() {
+        for target in [FrameTarget::Studio, FrameTarget::Smooth60] {
+            let mut a = Automatic::with_target(target);
+            for _ in 0..180 {
+                a.observe_gated(16.0, Some(15.0), true);
+            }
+            for _ in 0..6 {
+                for _ in 0..8 {
+                    a.observe_gated(35.0, Some(30.0), false);
+                }
+                for _ in 0..110 {
+                    a.observe_gated(16.0, Some(15.0), true);
+                }
+            }
+            assert!(a.level >= START_LEVEL, "{target:?}: animation cost detail, level {}", a.level);
+        }
+    }
+
+    #[test]
+    fn the_frames_right_after_an_animation_are_not_evidence_either() {
+        let mut a = Automatic::with_target(FrameTarget::Smooth60);
+        for _ in 0..8 {
+            a.observe_gated(35.0, Some(30.0), false);
+        }
+        // The first calm frame snaps the target to its real size: a one-off
+        // reallocation. CHROME_SETTLE frames must pass before anything counts.
+        for _ in 0..CHROME_SETTLE {
+            a.observe_gated(40.0, Some(38.0), true);
+        }
+        assert_eq!(a.level, START_LEVEL, "the settling window was not honoured");
+        assert_eq!(a.hold_for, 0);
+    }
+
+    #[test]
+    fn the_fast_path_cannot_churn_render_targets() {
+        let mut a = Automatic::with_target(FrameTarget::Smooth60);
+        for _ in 0..200 {
+            a.observe(90.0, Some(88.0));
+        }
+        // One step per MIN_STEP_GAP at most, plus the first one.
+        let bound = 200 / usize::from(MIN_STEP_GAP) + 1;
+        let steps = usize::from(START_LEVEL - a.level);
+        assert!(steps <= bound, "{steps} detail changes in 200 frames (bound {bound})");
+        // A sustained 90 ms (11 fps) does deserve the floor; what must not happen
+        // is getting there in a handful of frames. One step in the first gap.
+        let mut b = Automatic::with_target(FrameTarget::Smooth60);
+        for _ in 0..MIN_STEP_GAP {
+            b.observe(90.0, Some(88.0));
+        }
+        assert!(
+            START_LEVEL - b.level <= 1,
+            "{} steps inside a single gap",
+            START_LEVEL - b.level
+        );
+    }
+
+    // ------------------------------------- resolution first, detail after
+
+    #[test]
+    fn detail_waits_until_resolution_has_nothing_left() {
+        let mut a = Automatic::with_target(FrameTarget::Smooth60);
+        a.gate(false, true);
+        for _ in 0..2000 {
+            a.observe(30.0, Some(28.0));
+        }
+        assert_eq!(a.level, START_LEVEL, "pixels were still available; detail must not fall");
+        a.gate(true, true);
+        for _ in 0..600 {
+            a.observe(30.0, Some(28.0));
+        }
+        assert!(a.level < START_LEVEL, "once pixels are exhausted detail takes over");
+    }
+
+    #[test]
+    fn pixels_are_restored_before_effects_are() {
+        let mut a = Automatic::with_target(FrameTarget::Smooth60);
+        a.level = 3;
+        a.gate(true, false);
+        for _ in 0..2000 {
+            a.observe(8.0, Some(7.0));
+        }
+        assert_eq!(a.level, 3, "detail climbed while the viewport was still trimmed");
+        a.gate(true, true);
+        for _ in 0..2000 {
+            a.observe(8.0, Some(7.0));
+        }
+        assert!(a.level > 3, "at native, detail may climb back");
+    }
+
+    #[test]
+    fn the_governor_reports_when_it_is_out_of_room() {
+        // Healthy: pixels available, so detail must wait.
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..1200 {
+            g.observe(16.0, Some(15.0), PX_LARGE, true);
+        }
+        assert!(!g.exhausted());
+        assert!(g.at_native());
+        // Pinned at the floor.
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..4000 {
+            g.observe(100.0, Some(95.0), PX_LARGE, true);
+        }
+        assert!(g.exhausted());
+        assert!(!g.at_native());
+        // No render evidence at all: after RES_STALL_FRAMES it admits it cannot
+        // help, so a driver without timestamp queries is not stuck.
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..1200 {
+            g.observe(30.0, None, PX_LARGE, true);
+        }
+        assert!(g.exhausted(), "the stall valve must hand over to detail");
+        // Off means the detail profile is the only knob, as before.
+        let mut g = AdaptiveScale::new(false);
+        assert!(g.exhausted() && g.at_native());
+    }
+
+    // ------------------------------------- I2: GPU queries only when needed
+
+    #[test]
+    fn timestamp_queries_are_not_armed_while_healthy_or_animating() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            g.observe(16.0, Some(15.0), PX_LARGE, true);
+        }
+        assert!(!g.wants_gpu(), "holding the target needs no GPU evidence");
+        for _ in 0..60 {
+            g.observe(35.0, Some(30.0), PX_LARGE, false);
+        }
+        assert!(!g.wants_gpu(), "an animation is not a decision to make");
+        // A whole calm session with periodic animations: zero armed frames, so
+        // the extra queue submit / readback / poll is never paid.
+        let mut g = AdaptiveScale::new(true);
+        let mut armed = 0;
+        for i in 0..1200 {
+            let animating = (200..210).contains(&(i % 300));
+            let ms = if animating { 35.0 } else { 16.0 };
+            g.observe(ms, Some(ms - 5.0), PX_LARGE, !animating);
+            armed += usize::from(g.wants_gpu());
+        }
+        assert_eq!(armed, 0);
+        // Genuinely over target: armed, because now there is a decision.
+        let mut g = AdaptiveScale::new(true);
+        let mut armed = 0;
+        for _ in 0..200 {
+            g.observe(22.0, Some(20.0), PX_LARGE, true);
+            armed += usize::from(g.wants_gpu());
+        }
+        assert!(armed > 0, "over target the governor must ask for evidence");
+    }
+
+    // ------------------------------------- I5: the pixel budget
+
+    const NATIVE_SMALL: u32 = 430_000;
+    const NATIVE_BIG: u32 = 1_540_000;
+
+    #[test]
+    fn minimizing_the_panels_applies_the_learned_budget_at_once() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            g.set_context(NATIVE_SMALL, 1000.0, 5.0);
+            g.observe(8.3, Some(7.0), NATIVE_SMALL, true);
+        }
+        assert!((g.budget_px() - NATIVE_SMALL as f32).abs() < 1.0);
+        assert_eq!(g.factor(), RES_MAX, "it fits, so nothing was taken away");
+        // The rect grows. The affordable pixel count did not.
+        g.set_context(NATIVE_BIG, 1000.0, 5.0);
+        g.observe(8.3, Some(7.0), NATIVE_BIG, true);
+        let want = (NATIVE_SMALL as f32 / NATIVE_BIG as f32).sqrt();
+        assert!((g.factor() - want).abs() < 1e-3, "got {}, want {want}", g.factor());
+        // And the trimmed target holds the target, so it stays put.
+        let px = (NATIVE_BIG as f32 * g.factor() * g.factor()) as u32;
+        for _ in 0..600 {
+            g.set_context(NATIVE_BIG, 1000.0, 5.0);
+            g.observe(16.0, Some(15.0), px, true);
+        }
+        assert!((g.factor() - want).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_budget_never_undoes_the_governors_own_step() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            g.set_context(NATIVE_BIG, 1000.0, 5.0);
+            g.observe(16.0, Some(15.0), NATIVE_BIG, true);
+        }
+        assert!((g.budget_px() - NATIVE_BIG as f32).abs() < 1.0);
+        let mut px = NATIVE_BIG;
+        let mut last = g.factor();
+        for _ in 0..600 {
+            g.set_context(NATIVE_BIG, 1000.0, 5.0);
+            g.observe(22.0, Some(20.0), px, true);
+            px = (NATIVE_BIG as f32 * g.factor() * g.factor()) as u32;
+            assert!(g.factor() <= last + 1e-6, "the budget reverted a step");
+            last = g.factor();
+        }
+        assert!(g.factor() < 0.95, "it should have trimmed");
+    }
+
+    #[test]
+    fn camera_jitter_does_not_make_the_resolution_breathe() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            g.set_context(NATIVE_BIG, 1000.0, 5.0);
+            g.observe(16.0, Some(15.0), NATIVE_BIG, true);
+        }
+        let base = g.factor();
+        for i in 0..600 {
+            let cost = 1000.0 * if i % 2 == 0 { 0.7 } else { 1.3 };
+            g.set_context(NATIVE_BIG, cost, 5.0);
+            g.observe(16.0, Some(15.0), NATIVE_BIG, true);
+        }
+        assert!((g.factor() - base).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_heavier_scene_is_priced_by_measurement_not_by_a_guess() {
+        let mut light = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            light.set_context(NATIVE_BIG, 1000.0, 5.0);
+            light.observe(16.0, Some(15.0), NATIVE_BIG, true);
+        }
+        let light_budget = light.budget_px();
+        let mut heavy = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            heavy.set_context(NATIVE_BIG, 1000.0, 5.0);
+            heavy.observe(16.0, Some(15.0), NATIVE_BIG, true);
+        }
+        let mut px = NATIVE_BIG;
+        for _ in 0..1500 {
+            heavy.set_context(NATIVE_BIG, 4000.0, 12.0);
+            heavy.observe(24.0, Some(22.0), px, true);
+            px = (NATIVE_BIG as f32 * heavy.factor() * heavy.factor()) as u32;
+        }
+        assert!(heavy.factor() < 0.95, "a 4x heavier scene must cost pixels");
+        for _ in 0..600 {
+            heavy.set_context(NATIVE_BIG, 4000.0, 12.0);
+            heavy.observe(16.0, Some(15.0), px, true);
+        }
+        assert!(
+            heavy.budget_px() < light_budget,
+            "the budget learned under the heavy scene is what a later resize carries"
+        );
+    }
+
+    #[test]
+    fn a_sustained_cost_shift_drops_the_old_evidence_without_guessing_a_scale() {
+        let mut g = AdaptiveScale::new(true);
+        for _ in 0..400 {
+            g.set_context(NATIVE_BIG, 1000.0, 5.0);
+            g.observe(16.0, Some(15.0), NATIVE_BIG, true);
+        }
+        let base = g.factor();
+        let before = g.cost_ref;
+        for _ in 0..400 {
+            g.set_context(NATIVE_BIG, 4000.0, 5.0);
+            g.observe(16.0, Some(15.0), NATIVE_BIG, true);
+        }
+        assert!(g.cost_ref > before * 1.4, "the drift reference must rebase");
+        // Frames were still fine here, so no scale may be invented from cost.
+        assert!((g.factor() - base).abs() < 1e-6);
     }
 
 }

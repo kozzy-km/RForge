@@ -2,9 +2,12 @@
 //! 3D render scale, active graphics backend/adapter, and process RSS memory).
 //!
 //! Strictly honest measurements:
-//! - GPU frame time is `Option<f32>` sourced from real timestamp queries
-//!   (`rustudio_render::gpu_timing::last_scene_ms()`). When the driver or
-//!   adapter does not expose timestamp queries, it displays
+//! - GPU frame time is `Option<f32>` sourced from real timestamp queries.
+//!   `gpu_timing::last_scene_ms()` *consumes* the query result, so the 3D
+//!   viewport reads it once and hands it on through `Game::gpu_sample`; the
+//!   overlay must not query it again or it would always see `None`. When the
+//!   driver has no timestamp queries, or the adaptive governor has not armed
+//!   them because there is no decision to make, it displays
 //!   `"N/A (driver unsupported)"` and never fabricates numbers.
 //! - Memory usage (RSS MB) is sampled at most once per second from
 //!   `/proc/self/statm` on Linux/Android and displays `None` (`"N/A"`) if
@@ -96,13 +99,6 @@ impl PerfMetrics {
         }
         self.samples.push_back(FrameSample { dt_ms, cpu_ms: cpu, gpu_ms: gpu });
         self.maybe_refresh_memory();
-    }
-
-    /// Records a frame and queries `rustudio_render::gpu_timing::last_scene_ms()`
-    /// for real GPU timing (remains `None` when unsupported or disabled).
-    pub fn push_frame_with_gpu_timing(&mut self, dt_ms: f32, cpu_ms: f32) {
-        let gpu_ms = rustudio_render::gpu_timing::last_scene_ms();
-        self.push_frame(dt_ms, cpu_ms, gpu_ms);
     }
 
     /// Updates the current 3D render-resolution scale (`0.25..=1.0`) and the
@@ -285,11 +281,6 @@ impl PerfOverlay {
     /// Records a frame with explicit `gpu_ms` (`None` when unsupported).
     pub fn record_frame(&mut self, dt_ms: f32, cpu_ms: f32, gpu_ms: Option<f32>) {
         self.metrics.push_frame(dt_ms, cpu_ms, gpu_ms);
-    }
-
-    /// Records a frame and reads real GPU timing from `rustudio_render::gpu_timing::last_scene_ms()`.
-    pub fn record_frame_auto_gpu(&mut self, dt_ms: f32, cpu_ms: f32) {
-        self.metrics.push_frame_with_gpu_timing(dt_ms, cpu_ms);
     }
 
     pub fn set_render_target(&mut self, scale: f32, width: u32, height: u32) {

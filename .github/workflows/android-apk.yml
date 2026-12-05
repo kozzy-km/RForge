@@ -130,6 +130,9 @@ jobs:
       # target by trimming pixels. The tests are the specification of its limits
       # (dead band, CPU-bound frames ignored, floor, native on capable hardware),
       # so they run on every build rather than only when someone remembers to.
+      # I1–I5: chrome animations must not move quality, resolution must yield
+      # before detail, and the learned pixel budget must survive a resize
+      # without undoing the governor's own step.
       - name: Adaptive quality & resolution unit tests
         env:
           CARGO_PROFILE_TEST_DEBUG: 0
