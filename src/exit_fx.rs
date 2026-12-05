@@ -223,7 +223,7 @@ fn closed_shapes(
 /// A 64-bit collision would keep one frame's stale paint, and the only thing
 /// that paint is ever used for is a 0.22 s fade-out ghost — never the live UI.
 /// That is the whole blast radius, which is why a hash is enough here.
-fn fingerprint(entries: impl ExactSizeIterator<Item = &ClippedShape>) -> Option<u64> {
+fn fingerprint<'a>(entries: impl ExactSizeIterator<Item = &'a ClippedShape>) -> Option<u64> {
     use std::hash::Hasher;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     h.write_usize(entries.len());
